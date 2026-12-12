@@ -1,0 +1,54 @@
+# Contributing
+
+Thanks for helping improve this project. Quality matters more than quantity:
+a skill is accepted only if it measurably improves agent output and stays safe.
+
+## Process
+
+1. Search existing issues.
+2. Open an issue for any substantial change and describe the problem and the intended workflow.
+3. Use synthetic fixtures only.
+4. Add or update tests.
+5. Run validation.
+6. Submit a focused pull request.
+
+## Skill checklist
+
+Every new or changed skill must have:
+
+- Valid [Agent Skills](https://agentskills.io/specification) metadata:
+  `name` and `description` are required; the name matches the directory,
+  uses lowercase letters, digits and single hyphens, and is at most 64
+  characters. The description is at most 1024 characters and states what the
+  skill does and when to use it. Do not add unsupported frontmatter fields.
+- A clear purpose and boundaries with the other skills.
+- When to use it and when not to.
+- An actionable workflow.
+- Evidence and uncertainty handling (facts, inferences, unknowns).
+- An output contract.
+- At least two examples where appropriate.
+- Edge cases and limitations.
+- Safety requirements.
+- Synthetic tests.
+- Compatibility tests for every agent the skill advertises.
+
+Keep `SKILL.md` under 500 lines and move detail into `references/`, one level
+deep. Add `scripts/` or `assets/` only when justified.
+
+## Content rules
+
+Do not include:
+
+- Employer or customer source code, logs, tickets or data.
+- Internal architecture diagrams or confidential workflows.
+- Secrets or credentials.
+- Third-party content you do not have the right to relicense under MIT.
+
+By submitting a contribution you confirm you have the right to contribute it
+under this project's [MIT license](LICENSE).
+
+## Installer changes
+
+The installer must never overwrite silently, delete whole agent directories,
+follow unsafe symlinks, or accept path traversal. Changes need tests for each
+of these behaviors.
