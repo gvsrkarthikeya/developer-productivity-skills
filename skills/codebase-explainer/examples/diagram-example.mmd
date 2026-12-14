@@ -1,0 +1,38 @@
+flowchart TB
+    subgraph BUILD["BUILD-TIME CONFIG"]
+        ANG["angular.json<br/>browser = src/main.ts<br/>prod fileReplacements"]
+        ENV["environment.ts / environment.prod.ts<br/>apiUrl dev: localhost:3000/api<br/>apiUrl prod: /api"]
+    end
+    subgraph BROWSER["BROWSER: Angular 17 app"]
+        MAIN["main.ts<br/>bootstrapApplication"]
+        APP["AppComponent<br/>nav + router-outlet"]
+        RTR["app.routes.ts<br/>empty path redirects to dashboard"]
+        DASH["DashboardComponent<br/>+ dashboard.component.html"]
+        REP["ReportsComponent<br/>stub, no data calls"]
+        STATS["StatsService<br/>load(), summary, error signals"]
+        RCS["RuntimeConfigService<br/>APP_INITIALIZER, featureFlags"]
+        INT["authInterceptor<br/>adds Bearer token if present"]
+    end
+    subgraph OUT["OUTSIDE THE REPO"]
+        MOCK(["mock-api/server.js<br/>dev only, port 3000"])
+        API(["Real backend<br/>NOT IN REPO"])
+        RCFG(["runtime-config.json<br/>file not in repo"])
+    end
+
+    ANG -->|"(1) entry point"| MAIN
+    ENV -->|"(2) apiUrl"| STATS
+    MAIN -->|"(3) bootstraps with appConfig"| APP
+    MAIN -->|"(4) APP_INITIALIZER calls load()"| RCS
+    APP -->|"(5) router-outlet"| RTR
+    RTR -->|"(6) lazy loadComponent"| DASH
+    RTR -->|"(7) lazy loadChildren"| REP
+    DASH -->|"(8) ngOnInit calls load()"| STATS
+    STATS -->|"(9) summary / error signals"| DASH
+    STATS -->|"(10) GET apiUrl/stats"| INT
+    RCS -->|"(11) GET /assets/runtime-config.json"| INT
+    INT -.->|"(12) dev request"| MOCK
+    INT -.->|"(13) prod request"| API
+    INT -.->|"(14) startup request"| RCFG
+
+    classDef external stroke-dasharray: 5 5,fill:#f6f8fa,stroke:#8c959f
+    class MOCK,API,RCFG external

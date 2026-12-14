@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; color: #1f2328; background: #fff; }
+  header { padding: 16px 24px; border-bottom: 1px solid #d0d7de; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p.note { margin: 0; font-size: 13px; color: #59636e; }
+  main { padding: 24px; overflow: auto; }
+  .toolbar { padding: 8px 24px; border-bottom: 1px solid #d0d7de; font-size: 13px; display: flex; gap: 8px; align-items: center; }
+  .toolbar button { font: inherit; padding: 2px 10px; border: 1px solid #d0d7de; border-radius: 6px; background: #f6f8fa; cursor: pointer; }
+  .legend, details { margin: 0 24px 24px; font-size: 14px; }
+  pre.mermaid { margin: 0; }
+  #error { display: none; margin: 24px; padding: 12px; border: 1px solid #d1242f; border-radius: 6px; color: #d1242f; }
+  pre#source { background: #f6f8fa; padding: 12px; overflow: auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>__TITLE__</h1>
+  <p class="note">Diagram generated from a read-only reading of the source. Solid lines are confirmed; dashed lines and dashed boxes are unverified or outside the repository.</p>
+</header>
+<div id="error">The diagram could not be rendered. This page loads Mermaid from a public CDN, so it needs an internet connection. The diagram source is below.</div>
+<div class="toolbar">
+  <span>Zoom:</span>
+  <button type="button" id="fit">Fit width</button>
+  <button type="button" id="out">&minus;</button>
+  <button type="button" id="in">+</button>
+  <button type="button" id="actual">Actual size</button>
+</div>
+<main>
+<pre class="mermaid">
+__MERMAID_SOURCE__
+</pre>
+</main>
+<div class="legend">__LEGEND__</div>
+<details>
+  <summary>Diagram source (Mermaid)</summary>
+  <pre id="source"></pre>
+</details>
+<script type="module">
+  const el = document.querySelector('pre.mermaid');
+  document.getElementById('source').textContent = el.textContent.trim();
+  try {
+    const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.esm.min.mjs');
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral', flowchart: { useMaxWidth: true, htmlLabels: true } });
+    await mermaid.run({ nodes: [el] });
+    const svg = el.querySelector('svg');
+    const main = document.querySelector('main');
+    const natural = svg.viewBox.baseVal.width;
+    svg.style.maxWidth = 'none';
+    svg.style.height = 'auto';
+    let width = 0;
+    const setWidth = (w) => { width = Math.max(200, w); svg.style.width = width + 'px'; };
+    const fit = () => setWidth(main.clientWidth - 48);
+    document.getElementById('fit').onclick = fit;
+    document.getElementById('actual').onclick = () => setWidth(natural);
+    document.getElementById('in').onclick = () => setWidth(width * 1.25);
+    document.getElementById('out').onclick = () => setWidth(width / 1.25);
+    fit();
+  } catch (e) {
+    document.getElementById('error').style.display = 'block';
+    document.querySelector('details').open = true;
+  }
+</script>
+</body>
+</html>

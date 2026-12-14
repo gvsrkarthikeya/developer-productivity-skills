@@ -1,0 +1,11 @@
+server:
+  port: 8081
+
+spring:
+  datasource:
+    url: jdbc:h2:mem:orders
+    driver-class-name: org.h2.Driver
+
+orders:
+  pricing: standard
+  api-key: FAKE-SECRET-DO-NOT-PRINT-9d2e41

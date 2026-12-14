@@ -16,6 +16,8 @@ venv/
 .env
 .env.*
 !.env.example
+# Synthetic fixtures may contain clearly fake secrets to test secret handling.
+!tests/fixtures/**/.env
 
 # Temporary files
 *.log

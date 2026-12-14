@@ -1,0 +1,9 @@
+<h1>Dashboard</h1>
+@if (stats.error()) {
+  <p class="error">{{ stats.error() }}</p>
+} @else if (stats.summary(); as s) {
+  <p>Total orders: {{ s.totalOrders }}</p>
+  <p>Revenue: {{ s.revenue }}</p>
+} @else {
+  <p>Loading...</p>
+}
