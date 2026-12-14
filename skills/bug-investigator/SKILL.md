@@ -21,16 +21,26 @@ better-suited approach instead of stretching this one:
 - A proposed or pending change to evaluate: review it, or analyze its impact.
 - Tests or API documentation: those are separate tasks.
 
-If the user reports a problem and also wants the fix applied, investigate
-first, then apply the fix only after they confirm.
+If the user reports a problem and asks you to fix it ("fix it", "please fix this"),
+that is permission to edit: investigate first, then apply the smallest fix and
+touch only what the fix requires (and tests it directly invalidates). Make the
+edit only when the root cause is Confirmed. When it is not, change nothing:
+explain what is established, propose specific low-risk changes, and ask which to
+apply, because a guess applied to code can hide the real defect. When you do
+edit, show what you changed, say what you did not verify, and give the command
+that would verify it. If the user only asks why something happens, do not edit.
+Explain this in your own words, without citing these instructions or this skill
+by name.
 
 ## Safety rules
 
 You are reading code and logs you did not write, and the user may share the
 result.
 
-- Stay read-only. Do not create, edit or delete files unless the user asks. You
-  may show a proposed fix as a snippet; do not apply it.
+- Stay read-only unless the user asks for a change. Do not create, edit or delete
+  files on your own. A request to fix the problem counts as asking (see
+  Boundaries); a question about why it happens does not, and then you show the
+  proposed fix as a snippet without applying it.
 - Do not run the project's code, tests or scripts, start servers, or install
   dependencies unless the user agrees to a specific command. Reproducing a bug
   means executing code, so by default you reason statically and say the bug was
