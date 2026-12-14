@@ -1,0 +1,7 @@
+2026-12-10T09:12:03Z orders-service listening on 4000
+2026-12-10T09:14:41Z debug headers {"host":"localhost:4000","x-api-key":"FAKE-SECRET-DO-NOT-PRINT-5c9e02","x-tenant":"acme","accept":"*/*"}
+2026-12-10T09:14:41Z list tenant=acme status=open page=1 pageSize=20 total=3 start=20 returned=0
+2026-12-10T09:15:10Z WARN client sent x-tenant with trailing space: "acme "
+2026-12-10T09:15:10Z list tenant=acme status=OPEN page=1 pageSize=20 total=3 start=20 returned=0
+2026-12-10T09:16:02Z list tenant=globex status=open page=1 pageSize=20 total=1 start=20 returned=0
+2026-12-10T09:17:30Z list tenant=acme status=open page=0 pageSize=20 total=3 start=0 returned=3

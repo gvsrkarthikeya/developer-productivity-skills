@@ -1,0 +1,24 @@
+$ pytest tests/test_cart.py
+============================= test session starts ==============================
+collected 3 items
+
+tests/test_cart.py .F.                                                   [100%]
+
+=================================== FAILURES ===================================
+____________________________ test_second_customer_total ________________________
+
+    def test_second_customer_total():
+        cart = add_for_customer("c2", "B2", 1)
+>       assert total(cart) == 25.0
+E       assert 45.0 == 25.0
+
+tests/test_cart.py:13: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_cart.py::test_second_customer_total - assert 45.0 == 25.0
+========================= 1 failed, 2 passed in 0.04s ==========================
+
+$ pytest tests/test_cart.py::test_second_customer_total
+collected 1 item
+
+tests/test_cart.py .                                                     [100%]
+============================== 1 passed in 0.01s ===============================

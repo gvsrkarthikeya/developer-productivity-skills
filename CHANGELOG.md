@@ -15,3 +15,9 @@ release.
 - Synthetic test fixtures (Angular, Spring Boot, Flask, Express) and test cases
   for `codebase-explainer`.
 - Compatibility notes recording real-agent results.
+- `bug-investigator` skill: evidence-backed root-cause analysis that labels
+  causes Confirmed, Likely, Possible or Ruled out, separates facts the code
+  establishes from the question of what explains the symptom, and stays
+  read-only.
+- Synthetic bug fixtures (Express, React, Python cart, Python report service)
+  and test cases for `bug-investigator`.
