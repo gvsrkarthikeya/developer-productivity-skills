@@ -45,6 +45,16 @@ line in a box must sit in the same column.
   to exactly that width, and recount the longest line before you finish. A
   one-character overhang at the right edge, especially on dotted boxes and the
   last line, is the most common flaw.
+- **Calls and returns.** An arrow shows who calls whom, so it leaves the
+  caller and enters the callee. Results coming back go in the key, not as an
+  arrow that continues to the next box. When one function calls several others
+  in turn (`handle` calls `validate`, then `price`, then `insert`), the
+  arrows all belong to the caller. Draw the caller's box once, stack the
+  callees below it in call order, and run each numbered arrow from the caller
+  to its callee along the left edge of the column; a chain of arrows from
+  callee to callee would claim that each callee called the next. Nested calls
+  (`price` calls `fee`) are a chain from `price`, and the key says what
+  returns.
 - **The key matches the arrow.** Each key entry describes the hop the arrow
   actually draws, from the box it leaves to the box it enters. Do not start an
   arrow at a box that the key says does not take part (for example, an
@@ -249,3 +259,47 @@ Key:
 
 Legend: solid lines are confirmed from source; dotted lines and dotted boxes
 are unverified or outside the repository.
+
+## Example 3: one caller, several callees (synthetic)
+
+```
+ PACKAGE @shop/web
+ +----------------------------+
+ | checkout.js: submit()      |
+ +----------------------------+
+   |
+   | (1) checkForm(form)
+   +---> PACKAGE @shop/core
+   |     +----------------------+
+   |     | form.js: checkForm   |
+   |     +----------------------+
+   |
+   | (2) computeTax(cart)
+   +---> PACKAGE @shop/core
+   |     +----------------------+
+   |     | tax.js: computeTax   |
+   |     +----------------------+
+   |                |
+   |                | (3) rateFor(region)
+   |                v
+   |     +----------------------+
+   |     | rates.js: rateFor    |
+   |     +----------------------+
+   |
+   | (4) saveInvoice(invoice)
+   +---> PACKAGE @shop/store
+         +----------------------+
+         | db.js: saveInvoice   |
+         +----------------------+
+```
+
+Key:
+1. `submit` calls `checkForm`; it returns `{ ok, errors }` to `submit`.
+2. `submit` calls `computeTax`; it returns the tax amount to `submit`.
+3. `computeTax` calls `rateFor`; the rate returns to `computeTax`.
+4. `submit` calls `saveInvoice` with the taxed invoice and sends the stored
+   record back as the response.
+
+Legend: solid lines are confirmed from source. Arrows 1, 2 and 4 leave
+`submit`; only arrow 3 starts in a callee, because `computeTax` makes that
+call.
