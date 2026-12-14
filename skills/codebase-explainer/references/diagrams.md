@@ -28,7 +28,9 @@ line in a box must sit in the same column.
   does not show data flow.
 - **Layers.** Group components in a labelled outer box or a labelled line
   (`BROWSER`, `BUILD-TIME CONFIG`, `OUTSIDE THE REPO`) so the reader sees the
-  boundaries.
+  boundaries. In a monorepo, make the package visible on each box: put the
+  package name on its own line inside the box, or group the boxes of one
+  package under one labelled outer box, so no box leaves its package unclear.
 - **Alternatives together.** Show alternatives (for example the dev mock and
   the real backend) in one box that lists both, or side by side with an arrow
   to each. Never chain them one after the other, which implies one feeds the

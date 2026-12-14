@@ -1,0 +1,9 @@
+{
+  "name": "@acme/shared",
+  "version": "1.0.0",
+  "private": true,
+  "main": "src/index.js",
+  "scripts": {
+    "test": "node --test"
+  }
+}

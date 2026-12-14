@@ -13,7 +13,7 @@ code.
 - Errors and crashes
 - Timing, ordering and state
 - Environment and data
-
+- Multi-package repositories
 ## Empty or missing results
 
 - A filter that is stricter than intended: case, whitespace, type (string vs
@@ -81,3 +81,17 @@ code.
   strings, very large values, unusual encodings).
 - Feature flags, permissions or locale that change the code path.
 - A build that does not include a recent change, or a stale deployment.
+
+## Multi-package repositories
+
+- The symptom shows up in one package but the cause lives in a shared package
+  the first one imports. Trace the call across the package boundary.
+- A shared package's change affects every package that uses it, so the same
+  defect may show up elsewhere too.
+- State that looks shared but is not: an in-memory store in a shared package
+  exists once per process, so two apps running as separate processes do not see
+  each other's data.
+- Which copy of a package is used: a linked workspace package, a published
+  version, or stale build output instead of the source.
+- A declared dependency that is never imported, or an imported one that is never
+  declared and works only because another package hoisted it.

@@ -68,8 +68,9 @@ exploring once you can answer with evidence.
 
 1. **Inspect the structure.** List the top-level layout and skip generated or
    vendored directories (for example `node_modules`, `dist`, `build`,
-   `target`, `.venv`). Note monorepo workspaces and which package the
-   question concerns.
+   `target`, `.venv`). If it is a monorepo or another multi-package
+   repository, follow [references/monorepos.md](references/monorepos.md) to map
+   the packages and decide which ones the question concerns.
 2. **Identify technologies from evidence.** Read manifests and config
    (`package.json`, `pyproject.toml`, `pom.xml`, `build.gradle`, `go.mod`,
    `Cargo.toml`, `*.csproj`, framework config files) and confirm against
@@ -176,6 +177,9 @@ See [examples/examples.md](examples/examples.md) for two worked examples.
   and list the rest under Not inspected.
 - **Several entry points** (CLI, server, workers): list them all and trace the
   one the user cares about; ask which if it is genuinely unclear.
+- **Monorepo**: scope the answer to the packages the question concerns, say
+  which packages you did not inspect, and verify README claims about how the
+  packages are connected. See [references/monorepos.md](references/monorepos.md).
 - **Generated or minified code**: do not explain it line by line; point to
   its source or generator if you can find one.
 - **Question mentions a file or symbol that does not exist**: report that

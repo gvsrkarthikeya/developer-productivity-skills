@@ -81,7 +81,9 @@ question, or once you can say exactly what evidence is still missing.
    point to the observable result, carrying the actual values from the report or
    logs through each step (for example, the page number, the filter, the array
    length). A trace with concrete numbers is what turns "this looks wrong" into
-   evidence.
+   evidence. In a monorepo or multi-package repository the cause often sits in a
+   different package from the symptom, so follow the internal imports across
+   package boundaries, and note the other packages that use the same code.
 4. **List candidate causes.** Include the ones the user suspects and the
    obvious ones, each as a testable statement: what would have to be true for
    this to cause the symptom? [references/failure-patterns.md](references/failure-patterns.md)
@@ -105,8 +107,9 @@ question, or once you can say exactly what evidence is still missing.
    rewrites for a localized defect, and fix the cause, not the symptom. Trace
    any workaround or "this works today" claim through the same code path before
    you state it; a workaround that does not actually work is worse than none.
-9. **Recommend regression tests.** The failing case, the boundary next to it,
-   and anything the existing tests do not cover. Follow the repository's test
+9. **Recommend regression tests.** The failing case, both sides of the
+   boundary next to it (for a threshold of 50: 49.99, 50.00 and 50.01), and
+   anything the existing tests do not cover. Follow the repository's test
    framework and conventions; never assume one without evidence.
 
 ## Evidence labels

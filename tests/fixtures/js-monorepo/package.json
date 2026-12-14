@@ -1,0 +1,11 @@
+{
+  "name": "acme-monorepo",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "start:api": "npm run start -w @acme/api",
+    "start:worker": "npm run start -w @acme/worker",
+    "seed": "node scripts/seed.js",
+    "test": "npm test --workspaces --if-present"
+  }
+}

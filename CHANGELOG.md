@@ -21,3 +21,7 @@ release.
   read-only.
 - Synthetic bug fixtures (Express, React, Python cart, Python report service)
   and test cases for `bug-investigator`.
+- Monorepo support in both skills: `codebase-explainer` gains a monorepos
+  reference (workspace detection, package graph, scoped answers, README claim
+  checks) and `bug-investigator` traces causes across package boundaries.
+  Includes an npm-workspaces fixture and seven test cases.
