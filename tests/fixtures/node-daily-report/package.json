@@ -1,0 +1,9 @@
+{
+  "name": "daily-report",
+  "version": "1.0.0",
+  "private": true,
+  "main": "src/report.js",
+  "scripts": {
+    "test": "node --test"
+  }
+}

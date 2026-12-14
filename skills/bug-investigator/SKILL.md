@@ -92,7 +92,9 @@ question, or once you can say exactly what evidence is still missing.
    something you can change.
 8. **Suggest the smallest fix** at the place the wrong assumption lives, with a
    short snippet. Mention a real alternative only if it matters. Avoid
-   rewrites for a localized defect, and fix the cause, not the symptom.
+   rewrites for a localized defect, and fix the cause, not the symptom. Trace
+   any workaround or "this works today" claim through the same code path before
+   you state it; a workaround that does not actually work is worse than none.
 9. **Recommend regression tests.** The failing case, the boundary next to it,
    and anything the existing tests do not cover. Follow the repository's test
    framework and conventions; never assume one without evidence.
@@ -155,8 +157,11 @@ See [examples/examples.md](examples/examples.md) for two worked examples.
 - **The user's suspected cause is wrong**: say so, with the evidence, and
   explain what the evidence points to instead.
 - **The behavior is by design**: some "bugs" are documented or framework
-  behavior. Say it may not be a defect and show the evidence, then separate
-  anything that is actually fixable.
+  behavior. Confirm the mechanism, which you can trace, but treat the intended
+  behavior as an assumption unless the repository defines it; do not label
+  "by design" as Confirmed and do not guess why nobody noticed. Say it may not
+  be a defect, show the evidence, then separate anything that is actually
+  fixable.
 - **Needs data or an environment you cannot see** (production data, runtime
   config, timing): give the candidates, label them honestly, and name the exact
   evidence that would decide.

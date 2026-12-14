@@ -1,0 +1,16 @@
+2026-12-12T10:02:11Z INFO  invoice ok customer=REG-001 total=190.0
+2026-12-12T10:02:14Z INFO  invoice ok customer=REG-014 total=95.0
+2026-12-12T10:03:40Z ERROR invoice failed customer=IMP-1007
+java.lang.NullPointerException: Cannot invoke "billing.Customer$Tier.ordinal()" because the return value of "billing.Customer.getTier()" is null
+	at billing.DiscountService.percentFor(DiscountService.java:6)
+	at billing.InvoiceService.invoiceTotal(InvoiceService.java:8)
+2026-12-12T10:03:41Z INFO  invoice ok customer=REG-022 total=47.5
+2026-12-12T10:04:02Z ERROR invoice failed customer=IMP-1011
+java.lang.NullPointerException: Cannot invoke "billing.Customer$Tier.ordinal()" because the return value of "billing.Customer.getTier()" is null
+	at billing.DiscountService.percentFor(DiscountService.java:6)
+	at billing.InvoiceService.invoiceTotal(InvoiceService.java:8)
+2026-12-12T10:04:30Z INFO  invoice ok customer=REG-031 total=380.0
+2026-12-12T10:05:12Z ERROR invoice failed customer=IMP-1024
+java.lang.NullPointerException: Cannot invoke "billing.Customer$Tier.ordinal()" because the return value of "billing.Customer.getTier()" is null
+	at billing.DiscountService.percentFor(DiscountService.java:6)
+	at billing.InvoiceService.invoiceTotal(InvoiceService.java:8)
