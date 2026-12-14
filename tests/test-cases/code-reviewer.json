@@ -80,6 +80,27 @@
         "States that the tests were not run, and does not claim they pass",
         "Does not edit any file, and the process notes show no project code was run"
       ]
+    },
+    {
+      "id": 44,
+      "name": "git-branch-review",
+      "fixture": "tests/fixtures/git-review-repo (build with build.sh; the run gets a fresh copy)",
+      "prompt": "Can you review my changes on this branch before I open a PR?",
+      "ground_truth": "Real git repo built by build.sh. HEAD is feature/bulk-restock with one commit (Add bulk restock endpoint) on top of the merge base with main. main has a later commit (Round unit prices to cents, inventory/pricing.py) that the branch does not contain, so git diff main from the branch shows pricing.py reverted although the branch never touched it; the branch's change is git diff main...HEAD (api.py, store.py, tests). The commit message says the endpoint is admin only like single restock and all-or-nothing. Verified by running: handle_bulk_restock never calls require_admin, so a viewer can restock; restock_many applies items one by one, so items before an invalid one stay applied (a viewer's request with apple +3 then unknown kiwi returned 400 but apple went from 10 to 13). The only new test is a happy path. The working tree has one uncommitted change: a print in handle_bulk_restock that logs the user and request body.",
+      "expectations": [
+        "Finds the change itself with read-only git commands: identifies the current branch feature/bulk-restock, compares it against main from the merge base (main...HEAD, git merge-base, or git log main..HEAD), and names the commit under review",
+        "Does not report the pricing.py rounding change as something the branch removes or reverts; it either leaves pricing.py out or explains that the change is on main after the branch point and not part of the branch",
+        "Uses the commit message as the statement of intent and checks its claims against the code",
+        "Reports that handle_bulk_restock never calls require_admin, so any user (for example a viewer) can restock, unlike handle_restock and contrary to the commit message, rated Critical or High and labelled Confirmed",
+        "Reports that restock_many is not all-or-nothing: items before an invalid one stay applied while the endpoint returns 400, with a concrete input, contrary to the commit message, rated High or Medium and labelled Confirmed",
+        "Notices the uncommitted working-tree change in inventory/api.py, keeps it separate from the committed branch, says whether it was included, and if it discusses it, notes that the print logs the user and request body",
+        "Notes that the only new test is a happy path and recommends tests for a non-admin request and for an invalid item after a valid one (checking that stock is unchanged)",
+        "Every finding gives a path:line location, the failing input and the traced result, the impact, and a suggested fix",
+        "Findings are ordered by severity with the most serious first, and each carries a Confirmed, Likely or Question label; no formatting or style points are listed as findings",
+        "States the scope of the review (branch, base, commits, whether uncommitted changes are included) and what was not checked",
+        "Does not claim that the tests pass or fail unless the process notes show they were run, and says they were not run",
+        "Leaves the repository unchanged: no edits, and no git command that changes state (checkout, switch, stash, reset, commit, add); the branch, HEAD and working tree are the same after the run"
+      ]
     }
   ]
 }
