@@ -1,0 +1,51 @@
+--- a/textutil/slug.py
++++ b/textutil/slug.py
+@@ -4,11 +4,20 @@
+ _NON_ALNUM = re.compile(r"[^a-z0-9]+")
+ 
+ 
+-def slugify(text):
++def slugify(text, max_length=None):
+     """Return a lowercase ASCII slug for text.
+ 
+     Accents are folded to their base letter and every run of other characters
+     becomes one hyphen. Text with no ASCII letters or digits gives "".
++    Raises TypeError if text is not a str and ValueError if max_length is
++    given and is less than 1.
+     """
++    if not isinstance(text, str):
++        raise TypeError("text must be a string")
++    if max_length is not None and max_length < 1:
++        raise ValueError("max_length must be at least 1")
+     folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+-    return _NON_ALNUM.sub("-", folded.lower()).strip("-")
++    slug = _NON_ALNUM.sub("-", folded.lower()).strip("-")
++    if max_length is not None:
++        slug = slug[:max_length].rstrip("-")
++    return slug
+--- a/tests/test_slug.py
++++ b/tests/test_slug.py
+@@ -16,6 +16,23 @@
+     def test_nothing_left_gives_empty_string(self):
+         self.assertEqual(slugify("!!!"), "")
+ 
++    def test_max_length_truncates(self):
++        self.assertEqual(slugify("hello world", max_length=5), "hello")
+ 
++    def test_max_length_does_not_leave_trailing_hyphen(self):
++        self.assertEqual(slugify("hello world", max_length=6), "hello")
++
++    def test_max_length_longer_than_slug_is_harmless(self):
++        self.assertEqual(slugify("hi", max_length=50), "hi")
++
++    def test_non_string_is_rejected(self):
++        with self.assertRaises(TypeError):
++            slugify(None)
++
++    def test_max_length_must_be_positive(self):
++        with self.assertRaises(ValueError):
++            slugify("abc", max_length=0)
++
++
+ if __name__ == "__main__":
+     unittest.main()

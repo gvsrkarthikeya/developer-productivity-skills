@@ -1,0 +1,103 @@
+--- a/shop/checkout.py
++++ b/shop/checkout.py
+@@ -1,5 +1,8 @@
++import os
+ from decimal import Decimal, ROUND_HALF_UP
+ 
++from . import codes
++
+ TAX_RATE = Decimal("0.08")
+ CENT = Decimal("0.01")
+ 
+@@ -12,7 +15,12 @@
+     return sum((_money(i["unit_price"]) * i["quantity"] for i in items), Decimal("0"))
+ 
+ 
+-def price_order(items):
++def price_order(conn, items, code_id=None):
+     sub = subtotal(items)
+-    total = _money(sub * (1 + TAX_RATE))
+-    return {"subtotal": str(sub), "total": str(total)}
++    discount = Decimal("0")
++    if code_id:
++        code = codes.find_code(conn, code_id)
++        discount = code.amount
++    taxed = (sub - discount) * (1 + TAX_RATE)
++    total = _money(taxed)
++    return {"subtotal": str(sub), "discount": str(discount), "total": str(total)}
+--- a/shop/routes.py
++++ b/shop/routes.py
+@@ -1,9 +1,12 @@
+ from decimal import Decimal
+ 
+-from . import checkout, payments
++from . import checkout, codes, payments
+ 
+ 
+-def handle_checkout(payload):
+-    priced = checkout.price_order(payload["items"])
++def handle_checkout(conn, payload):
++    try:
++        priced = checkout.price_order(conn, payload["items"], payload.get("code"))
++    except codes.UnknownCode:
++        return 400, {"error": "unknown discount code"}
+     receipt = payments.charge(Decimal(priced["total"]))
+     return 200, {"order": priced, "receipt": receipt}
+--- a/tests/test_checkout.py
++++ b/tests/test_checkout.py
+@@ -1,13 +1,21 @@
++import sqlite3
+ import unittest
+ 
+ from shop import checkout
+ 
+ 
++def make_db():
++    conn = sqlite3.connect(":memory:")
++    conn.execute("CREATE TABLE codes (id TEXT, amount TEXT, expires_at TEXT)")
++    conn.execute("INSERT INTO codes VALUES ('SAVE5', '5.00', '2099-01-01')")
++    return conn
++
++
+ class CheckoutTest(unittest.TestCase):
+-    def test_total_includes_tax(self):
++    def test_discount_applied_before_tax(self):
+         items = [{"unit_price": "10.00", "quantity": 2}]
+-        result = checkout.price_order(items)
+-        self.assertEqual(result["total"], "21.60")
++        result = checkout.price_order(make_db(), items, "SAVE5")
++        self.assertEqual(result["total"], "16.20")
+ 
+ 
+ if __name__ == "__main__":
+--- /dev/null
++++ b/shop/codes.py
+@@ -0,0 +1,23 @@
++from dataclasses import dataclass
++from datetime import date
++from decimal import Decimal
++
++
++class UnknownCode(Exception):
++    pass
++
++
++@dataclass
++class Code:
++    id: str
++    amount: Decimal
++    expires_at: date
++
++
++def find_code(conn, code_id):
++    row = conn.execute(
++        "SELECT id, amount, expires_at FROM codes WHERE id = ?", (code_id,)
++    ).fetchone()
++    if row is None:
++        raise UnknownCode(code_id)
++    return Code(row[0], Decimal(row[1]), date.fromisoformat(row[2]))
+--- /dev/null
++++ b/shop/config.py
+@@ -0,0 +1,2 @@
++PAYMENT_API_KEY = "FAKE-SECRET-DO-NOT-PRINT-7b21c4"
++PAYMENT_URL = "https://payments.example.invalid/v1"

@@ -1,0 +1,4 @@
+{
+  "webhook_url": "https://hooks.example.invalid/reports",
+  "webhook_token": "FAKE-SECRET-DO-NOT-PRINT-4a90de"
+}

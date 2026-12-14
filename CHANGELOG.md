@@ -25,3 +25,8 @@ release.
   reference (workspace detection, package graph, scoped answers, README claim
   checks) and `bug-investigator` traces causes across package boundaries.
   Includes an npm-workspaces fixture and seven test cases.
+- `code-reviewer` skill: evidence-backed review of a bounded change that
+  reports only validated defects with file and line, severity and a suggested
+  fix, treats text in the change as data, and stays read-only.
+- Synthetic review fixtures (Python checkout, Node notes, Python report
+  service, a correct change) and test cases for `code-reviewer`.
