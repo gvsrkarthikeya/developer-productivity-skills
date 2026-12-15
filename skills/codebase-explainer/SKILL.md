@@ -94,9 +94,12 @@ exploring once you can answer with evidence.
    [references/diagrams.md](references/diagrams.md).
 9. **Present a concise explanation** with file references, then state what you
    did not inspect.
-10. **Close with the diagram offer.** End the answer by asking whether the user
-    wants the diagram as a graphical Mermaid page (see Block diagram below).
-    The answer is not finished until this question is the last thing in it.
+10. **Close with the diagram offer.** Every answer ends by asking whether the
+    user wants the diagram as a graphical Mermaid page (see Block diagram
+    below). If your environment provides a tool for asking the user a question
+    and tells you to use it rather than asking in text, ask through that tool,
+    after the full explanation has been given. Otherwise make the question the
+    last line of the answer. Either way, ask it every time.
 
 ## Handling links you cannot resolve
 
@@ -138,7 +141,8 @@ whole-repository orientation, use this shape:
 9. **Facts, inferences, unknowns**: the claims that are not fully confirmed.
 10. **Not inspected**: areas you skipped or could not reach.
 11. **Diagram offer**: one closing question, for example "Want this diagram as
-    a graphical Mermaid page you can open in a browser?"
+    a graphical Mermaid page you can open in a browser?", asked through the
+    environment's question tool if it has one (see workflow step 10).
 
 For a focused question (one feature or flow), lead with the answer, give the
 traced path, then the labels and limits, and end with the same diagram offer. Keep it brief enough to read in a
@@ -162,7 +166,10 @@ conventions.
 
 Always finish your answer with a short question asking whether the user wants
 the diagram as a graphical Mermaid page, which renders as a proper diagram in
-a browser, with zoom. Ask even when the text diagram is small; it is most
+a browser, with zoom. Some products forbid questions in plain text and give
+you a tool for asking the user instead; then ask through that tool once the
+explanation is complete, because a skipped question means the user never
+learns the page exists. Ask even when the text diagram is small; it is most
 useful when the diagram has more than about 8 boxes and the text gets
 crowded. Do not write the file until the user agrees, ask where to save it,
 and never overwrite an existing file. The steps, the template

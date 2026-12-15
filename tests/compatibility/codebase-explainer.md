@@ -8,7 +8,7 @@ observed belong here. Anything not listed is "documented, not yet tested".
 | Date | Product / surface | Version and model | Install location | Started how | Project | Result |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-13 | GitHub Copilot in VS Code, Chat (a mode other than agent mode; exact mode not recorded) | not recorded | personal (`~/.copilot/skills`) | skill named explicitly | a real React application (not a repository fixture) | Skill worked and produced the expected structure |
-| 2026-12-15 | GitHub Copilot in VS Code, agent mode (real-agent trial, prompt 1) | not recorded | project (`.github/skills`) | not named; the agent chose the skill | `monorepo` from `setup-trial.sh` | Walkthrough produced, but the closing Mermaid question was missing. When asked, the agent said it had omitted it. Fixed by adding the question to the numbered workflow, the output list and the examples; re-test pending |
+| 2026-12-15 | GitHub Copilot agent (VS Code), session log in `~/.copilot/session-state` | Copilot agent 1.0.111-0, model mai-code-2, reasoning medium | project (`.claude/skills`, which Copilot also reads) | not named; the agent chose the skill itself | the user's own repository (PipelineKit), not the trial fixture | Skill selected automatically and the updated version delivered. The answer had the main sections and a diagram, but no closing Mermaid question, because the product's instructions forbid questions in plain text and require its ask-user tool. Fixed by telling the skill to use such a tool when the environment provides one; re-test pending |
 
 ## Observations
 
@@ -21,11 +21,19 @@ observed belong here. Anything not listed is "documented, not yet tested".
   This is the main reason the diagram guide now caps the in-chat diagram at
   about 10 boxes and avoids side-by-side boxes inside a nested box.
 
-- In VS Code agent mode the closing Mermaid question was skipped. It was only
-  stated in a paragraph under "Block diagram", not in the numbered workflow or
-  output list the agent followed, and the worked examples did not end with it.
-  Subagent tests had not caught this because they were told to read the whole
-  skill file.
+- In the Copilot agent the closing Mermaid question was skipped twice. The
+  first fix (adding the question to the numbered workflow, the output list and
+  the examples) did not help. The session log showed why: the product's system
+  instructions say "Never ask questions via plain text output" and require an
+  ask-user tool, which overrides the skill. The skill now says to ask through
+  such a tool when the environment provides one, and in text otherwise. The
+  same applies to bug-investigator asking which fix to apply.
+- Triggering worked: the agent invoked the skill for a walkthrough request
+  that did not name it.
+- The same run showed two smaller deviations, not yet addressed: the diagram
+  used Unicode box-drawing characters and side-by-side boxes, where the guide
+  asks for plain ASCII in a single column, and there was no separate
+  "Not inspected" section.
 
 ## Not yet tested
 

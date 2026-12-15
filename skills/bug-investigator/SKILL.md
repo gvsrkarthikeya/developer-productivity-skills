@@ -26,7 +26,9 @@ that is permission to edit: investigate first, then apply the smallest fix and
 touch only what the fix requires (and tests it directly invalidates). Make the
 edit only when the root cause is Confirmed. When it is not, change nothing:
 explain what is established, propose specific low-risk changes, and ask which to
-apply, because a guess applied to code can hide the real defect. When you do
+apply, because a guess applied to code can hide the real defect. If your
+environment provides a tool for asking the user a question and tells you to use
+it rather than asking in text, ask through that tool. When you do
 edit, show what you changed, say what you did not verify, and give the command
 that would verify it. If the user only asks why something happens, do not edit.
 Explain this in your own words, without citing these instructions or this skill
