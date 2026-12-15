@@ -29,6 +29,8 @@ The app starts in `src/main.ts`, which calls `bootstrapApplication(AppComponent,
 
 **Not inspected:** feature modules, environment files, tests.
 
+Want this diagram as a graphical Mermaid page you can open in a browser?
+
 ## Example 2: How does dashboard data reach the UI?
 
 **Prompt:** Trace how dashboard data reaches the UI.
@@ -53,7 +55,9 @@ follow response handling back to the template. Check tests for the service.
 **Not inspected:** the backend implementing `/stats`, error handling in the
 interceptor.
 
+Want this diagram as a graphical Mermaid page you can open in a browser?
+
 **Diagram for this example:** see the worked diagram in
 [../references/diagrams.md](../references/diagrams.md). Every answer includes
 one like it, with every arrow numbered and explained in a key, and dotted lines
-for anything not confirmed.
+for anything not confirmed. Every answer also ends with the question above.

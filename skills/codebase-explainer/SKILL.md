@@ -94,6 +94,9 @@ exploring once you can answer with evidence.
    [references/diagrams.md](references/diagrams.md).
 9. **Present a concise explanation** with file references, then state what you
    did not inspect.
+10. **Close with the diagram offer.** End the answer by asking whether the user
+    wants the diagram as a graphical Mermaid page (see Block diagram below).
+    The answer is not finished until this question is the last thing in it.
 
 ## Handling links you cannot resolve
 
@@ -134,9 +137,11 @@ whole-repository orientation, use this shape:
 8. **Doc and implementation discrepancies**, if any.
 9. **Facts, inferences, unknowns**: the claims that are not fully confirmed.
 10. **Not inspected**: areas you skipped or could not reach.
+11. **Diagram offer**: one closing question, for example "Want this diagram as
+    a graphical Mermaid page you can open in a browser?"
 
 For a focused question (one feature or flow), lead with the answer, give the
-traced path, then the labels and limits. Keep it brief enough to read in a
+traced path, then the labels and limits, and end with the same diagram offer. Keep it brief enough to read in a
 minute or two; offer to go deeper on a part rather than dumping everything.
 
 ### Block diagram
