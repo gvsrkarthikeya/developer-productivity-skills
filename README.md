@@ -4,8 +4,9 @@
 for developer productivity, with integrations for Claude Code and GitHub
 Copilot.
 
-> **Status: pre-release.** No skills have been published yet. This README
-> describes the planned v1.0 scope.
+> **Status: pre-release.** Three of the six v1.0 skills are available in
+> `skills/` and can be installed by hand. They are tested on synthetic
+> fixtures and have early real-agent results; nothing is released yet.
 
 ## Goals
 
@@ -15,24 +16,24 @@ Copilot.
   [Agent Skills specification](https://agentskills.io/specification).
 - Compatibility that is tested, not assumed.
 
-## Planned v1.0 skills
+## v1.0 skills
 
-| Skill | Purpose |
-| --- | --- |
-| `codebase-explainer` | Explain how an unfamiliar repository works. |
-| `bug-investigator` | Investigate a reported defect with evidence-backed root-cause analysis. |
-| `code-reviewer` | Review a bounded code change for actionable defects. |
-| `change-impact-analyzer` | Identify what a proposed change may affect. |
-| `test-case-generator` | Generate test scenarios aligned with the actual implementation. |
-| `api-documentation-generator` | Document existing APIs from source, schemas and contracts. |
+| Skill | Purpose | Status |
+| --- | --- | --- |
+| `codebase-explainer` | Explain how an unfamiliar repository works, with a text block diagram and an optional Mermaid page. | Available |
+| `bug-investigator` | Investigate a reported defect with evidence-backed root-cause analysis. | Available |
+| `code-reviewer` | Review a bounded code change (PR, branch, diff) for actionable defects. | Available |
+| `change-impact-analyzer` | Identify what a proposed change may affect. | Planned |
+| `test-case-generator` | Generate test scenarios aligned with the actual implementation. | Planned |
+| `api-documentation-generator` | Document existing APIs from source, schemas and contracts. | Planned |
 
 ## Supported agents
 
-| Agent | Project scope | Personal scope | v1.0 status |
+| Agent | Project scope | Personal scope | Status |
 | --- | --- | --- | --- |
-| Claude Code | `.claude/skills/` | `~/.claude/skills/` | Test target |
-| GitHub Copilot in VS Code (agent mode) | `.github/skills/` | `~/.copilot/skills/` | Test target |
-| GitHub Copilot CLI | `.github/skills/` | `~/.copilot/skills/` | Test target |
+| Claude Code | `.claude/skills/` | `~/.claude/skills/` | Not yet tested |
+| GitHub Copilot in VS Code (agent mode) | `.github/skills/` | `~/.copilot/skills/` | Early results: skills are picked automatically; see [tests/compatibility](tests/compatibility) |
+| GitHub Copilot CLI | `.github/skills/` | `~/.copilot/skills/` | Not yet tested |
 
 GitHub documents Agent Skills support for the Copilot cloud agent, Copilot
 code review and the Copilot app. These are not yet tested by this project, so
@@ -40,13 +41,33 @@ no compatibility is claimed for them.
 
 ## Installation
 
-An installer (`scripts/install.py`) is planned. Until it exists, copy a skill
-directory from `skills/` into one of the locations above.
+An installer is planned. Until it exists, copy the whole skill directory, not
+only `SKILL.md`, into one of the locations above. For example, for one project
+using Copilot:
+
+```sh
+mkdir -p /path/to/project/.github/skills
+cp -R skills/codebase-explainer /path/to/project/.github/skills/
+```
+
+Install each skill in only one project location. Copilot also reads
+`.claude/skills/`, so a copy in both `.github/skills/` and `.claude/skills/`
+makes it appear twice.
+
+## Testing
+
+- `tests/test-cases/` holds the test prompts and expectations, and
+  `tests/fixtures/` the small synthetic repositories they run against.
+- `tests/compatibility/` records results observed in real products, and
+  [real-agent-trial.md](tests/compatibility/real-agent-trial.md) explains how
+  to run a trial yourself.
 
 ## Safety
 
 Skills are read-only by default. They must not reveal secrets, upload source
 code, install dependencies or run destructive actions without confirmation.
+The one exception is `bug-investigator`: when you ask it to fix a problem, it
+edits code, and only once the root cause is confirmed.
 See [SECURITY.md](SECURITY.md).
 
 ## Contributing

@@ -30,3 +30,13 @@ release.
   fix, treats text in the change as data, and stays read-only.
 - Synthetic review fixtures (Python checkout, Node notes, Python report
   service, a correct change) and test cases for `code-reviewer`.
+- A real git branch fixture for `code-reviewer`, a real-agent trial kit
+  (`tests/compatibility/setup-trial.sh`) and first real-agent results.
+
+### Changed
+
+- `codebase-explainer` and `bug-investigator` ask the user through the
+  product's question tool when it forbids questions in plain text, so the
+  Mermaid offer and the "which fix?" question are no longer dropped.
+- `codebase-explainer` diagrams draw calls from the caller, and returns go in
+  the key.
