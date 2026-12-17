@@ -1,0 +1,3 @@
+{
+  "partners": ["https://partner-a.example.invalid/hooks", "https://partner-b.example.invalid/orders"]
+}

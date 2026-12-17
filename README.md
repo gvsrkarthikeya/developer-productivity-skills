@@ -4,7 +4,7 @@
 for developer productivity, with integrations for Claude Code and GitHub
 Copilot.
 
-> **Status: pre-release.** Three of the six v1.0 skills are available in
+> **Status: pre-release.** Four of the six v1.0 skills are available in
 > `skills/` and can be installed by hand. They are tested on synthetic
 > fixtures and have early real-agent results; nothing is released yet.
 
@@ -23,7 +23,7 @@ Copilot.
 | `codebase-explainer` | Explain how an unfamiliar repository works, with a text block diagram and an optional Mermaid page. | Available |
 | `bug-investigator` | Investigate a reported defect with evidence-backed root-cause analysis. | Available |
 | `code-reviewer` | Review a bounded code change (PR, branch, diff) for actionable defects. | Available |
-| `change-impact-analyzer` | Identify what a proposed change may affect. | Planned |
+| `change-impact-analyzer` | Identify what a proposed change may affect, with confirmed vs possible impact and a verification checklist. | Available |
 | `test-case-generator` | Generate test scenarios aligned with the actual implementation. | Planned |
 | `api-documentation-generator` | Document existing APIs from source, schemas and contracts. | Planned |
 

@@ -1,0 +1,6 @@
+{
+  "plugins": [
+    { "module": "regionalDiscount", "service": "tax" },
+    { "module": "loyaltyPoints", "service": "loyalty" }
+  ]
+}

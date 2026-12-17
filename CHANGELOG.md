@@ -32,6 +32,11 @@ release.
   service, a correct change) and test cases for `code-reviewer`.
 - A real git branch fixture for `code-reviewer`, a real-agent trial kit
   (`tests/compatibility/setup-trial.sh`) and first real-agent results.
+- `change-impact-analyzer` skill: predicts what a proposed change affects,
+  tracing direct, registry, config-driven, reflective and cross-boundary
+  references, with impact labels, test impact and a verification checklist.
+- `node-orders-contract` fixture and four test cases for
+  `change-impact-analyzer`.
 
 ### Changed
 
