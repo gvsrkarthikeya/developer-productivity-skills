@@ -4,6 +4,7 @@
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-spec-2f6fb0.svg)](https://agentskills.io/specification)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-skills-d97757.svg)](#quick-start)
 [![GitHub Copilot](https://img.shields.io/badge/GitHub%20Copilot-skills-000000.svg)](#quick-start)
+[![OpenAI Codex](https://img.shields.io/badge/OpenAI%20Codex-skills-10a37f.svg)](#quick-start)
 ![Status: pre-release](https://img.shields.io/badge/status-pre--release-orange.svg)
 
 Our measurement on 41 synthetic test cases: agents following the skills met
@@ -50,8 +51,8 @@ skills are:
   never overwrites existing docs without permission.
 
 The skills follow the open [Agent Skills specification](https://agentskills.io/specification)
-and work with **GitHub Copilot** (VS Code agent mode and the Copilot CLI) and
-**Claude Code**. They are plain folders of Markdown: nothing runs in the
+and work with **GitHub Copilot** (VS Code agent mode and the Copilot CLI),
+**Claude Code** and **OpenAI Codex** (CLI and IDE extension). They are plain folders of Markdown: nothing runs in the
 background, nothing is sent anywhere, and there is no telemetry. They are
 read-only by default, never open secret files or print secret values, and do
 not run your code, tests or installs without asking.
@@ -122,8 +123,8 @@ principles run through all six skills:
 
 ## Quick start
 
-You need GitHub Copilot (VS Code in agent mode, or the Copilot CLI) or Claude
-Code, and `git`.
+You need GitHub Copilot (VS Code in agent mode, or the Copilot CLI), Claude
+Code or OpenAI Codex (CLI or IDE extension), and `git`.
 
 ### Install
 
@@ -173,6 +174,30 @@ cp -R skills/* /path/to/project/.claude/skills/
 
 Start `claude` and ask "What skills do you have available?".
 
+**OpenAI Codex**
+
+```sh
+# for all your projects
+mkdir -p ~/.agents/skills
+cp -R skills/* ~/.agents/skills/
+
+# or for one project (Codex reads .agents/skills in any folder from where you
+# start it up to the repository root)
+mkdir -p /path/to/project/.agents/skills
+cp -R skills/* /path/to/project/.agents/skills/
+```
+
+Start `codex` (or open the Codex IDE extension) and run `/skills`. The six
+skills should be listed; if not, restart Codex. Codex CLI 0.176.0 and later
+choose skills by name only, so for the most reliable results call a skill
+explicitly, for example `$code-reviewer review my branch`, or let Codex see
+the descriptions again by adding this to `~/.codex/config.toml` and restarting:
+
+```toml
+[features]
+omit_skill_descriptions = false
+```
+
 **Windows (PowerShell)**: the same, with `Copy-Item`. For example, for
 Copilot for all your projects:
 
@@ -188,17 +213,20 @@ To install only some skills, copy just those folders, for example
 | --- | --- | --- |
 | GitHub Copilot (VS Code agent mode, Copilot CLI) | `<project>/.github/skills/` | `~/.copilot/skills/` |
 | Claude Code | `<project>/.claude/skills/` | `~/.claude/skills/` |
+| OpenAI Codex (CLI, IDE extension) | `<project>/.agents/skills/` | `~/.agents/skills/` |
 
 Install each skill in one place per agent. Copilot also reads
-`.claude/skills/` in a project, so a skill in both `.github/skills/` and
-`.claude/skills/` appears twice, and a personal and a project copy can drift
-apart.
+`.claude/skills/` and `.agents/skills/` in a project, so a skill copied into
+more than one of `.github/skills/`, `.claude/skills/` and `.agents/skills/`
+appears more than once in Copilot. If you use both Copilot and Codex, one copy
+in `.agents/skills/` (or `~/.agents/skills/`) serves both. A personal and a
+project copy can also drift apart, so keep one.
 
 ### Everyday use
 
 Ask the way you normally would; the agent picks the matching skill from your
 request. To be explicit, name it ("Use the code-reviewer skill on my branch"),
-or in VS Code pick it from the `/` menu.
+pick it from the `/` menu in VS Code, or type `$code-reviewer` in Codex.
 
 | You ask | Skill |
 | --- | --- |
@@ -222,7 +250,7 @@ whether to save. Answer it in the same chat.
 | --- | --- |
 | Update | `git pull` in the clone, delete the installed skill folders, and copy them again |
 | Remove a skill | delete its folder from where you installed it |
-| Remove all | delete the six skill folders from `.github/skills/`, `.claude/skills/`, `~/.copilot/skills/` or `~/.claude/skills/` |
+| Remove all | delete the six skill folders from wherever you installed them (`.github/skills/`, `.claude/skills/`, `.agents/skills/`, or the same folders under `~/.copilot/`, `~/.claude/` or `~/.agents/`) |
 
 ## Repository layout
 

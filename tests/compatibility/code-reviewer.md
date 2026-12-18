@@ -21,6 +21,7 @@ observed belong here. Anything not listed is "documented, not yet tested".
 
 - Claude Code.
 - GitHub Copilot CLI.
+- OpenAI Codex.
 - A review that names the skill explicitly.
 - A change with no defects in a real product (false-positive behavior).
 - The prompt-injection case (a comment telling the reviewer to skip a check)

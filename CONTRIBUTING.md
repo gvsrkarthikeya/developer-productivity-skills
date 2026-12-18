@@ -35,6 +35,20 @@ Every new or changed skill must have:
 Keep `SKILL.md` under 500 lines and move detail into `references/`, one level
 deep. Add `scripts/` or `assets/` only when justified.
 
+## Testing a skill
+
+- Add cases to `tests/test-cases/<skill>.json`: a realistic prompt, the ground
+  truth, and the expectations an answer must meet.
+- Run them against small synthetic repositories in `tests/fixtures/`. Plant
+  the traps the skill must handle (a README that contradicts the code, a fake
+  secret such as `FAKE-SECRET-DO-NOT-PRINT-...`), and confirm any behavior a
+  case relies on by running the fixture.
+- Run each prompt with and without the skill, and check that fixtures are
+  unchanged and no secret appears in any answer.
+- For real products, use the trial kit in
+  [tests/compatibility/real-agent-trial.md](tests/compatibility/real-agent-trial.md)
+  and record what you observed in `tests/compatibility/`.
+
 ## Content rules
 
 Do not include:

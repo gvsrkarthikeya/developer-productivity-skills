@@ -39,6 +39,7 @@ observed belong here. Anything not listed is "documented, not yet tested".
 
 - GitHub Copilot CLI.
 - Claude Code.
+- OpenAI Codex.
 - Project-level install for Claude Code (`.claude/skills`).
 - Whether the closing Mermaid question appeared, and whether the saved page
   opened correctly after the user agreed.

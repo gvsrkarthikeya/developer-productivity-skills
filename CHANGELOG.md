@@ -51,6 +51,8 @@ release.
   and never overwrites existing docs without permission. Ten test cases with
   FastAPI, feature-flag Express and large-API fixtures (`py-fastapi-library`,
   `node-express-flags`, `node-shop-large`).
+- OpenAI Codex install instructions (`.agents/skills/`, `~/.agents/skills/`),
+  and a `codex` option in the real-agent trial kit.
 
 ### Changed
 
