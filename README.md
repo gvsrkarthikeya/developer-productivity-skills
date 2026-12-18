@@ -16,39 +16,20 @@ careful senior engineer on the everyday jobs around code: understanding a
 repository, finding why something broke, reviewing a change, predicting what a
 change will break, designing tests and documenting APIs. Each skill tells the
 agent what to read, how sure to be, what to ask before acting, and what never
-to do, so the answer is grounded in the code rather than in a guess. The six
-skills are:
+to do, so the answer is grounded in the code rather than in a guess.
 
-- **codebase-explainer: explain how a repository works.** Traces startup and
-  request flows from the code, labels every claim as Confirmed, Inferred or
-  Unknown, draws a plain-text block diagram with numbered, explained arrows,
-  and offers a graphical Mermaid page you can open in a browser. Handles
-  monorepos package by package and reports where the README and the code
-  disagree.
-- **bug-investigator: find why something is wrong.** Starts from the symptom,
-  traces the path with real values, and separates the confirmed root cause
-  from likely, possible and ruled-out ones. It edits code only when you ask it
-  to fix the problem, and only once the cause is confirmed.
-- **code-reviewer: review a change before it merges.** Reviews a pull
-  request, branch, diff or set of files, reports only defects it has traced
-  with a concrete input, ranks them by severity with file and line, and leaves
-  out style nits. It treats text inside the change, such as a comment telling
-  the reviewer to skip something, as data rather than instructions.
-- **change-impact-analyzer: predict what a change will break.** Finds every
-  dependent of the part you plan to change, including ones a name search
-  misses (registries, config-driven plugins, reflection, HTTP consumers,
-  other packages), labels each as confirmed, possible, not affected or
-  unknown, and ends with a verification checklist.
-- **test-case-generator: design the tests that matter.** Builds positive,
-  negative, boundary, failure and state cases with expected results traced
-  from the code, maps what is already covered, and writes tests in the
-  repository's own framework when you ask. It asks when the code and the
-  requirement disagree, and runs tests only with your agreement.
-- **api-documentation-generator: document the API the code really serves.**
-  Endpoints, parameters, request and response schemas with validation rules,
-  status codes, authentication and errors, with examples checked against the
-  schemas. It asks for the format (Markdown or OpenAPI) and before saving, and
-  never overwrites existing docs without permission.
+| command | job | what it does |
+| --- | --- | --- |
+| `/codebase-explainer` | Codebase Guide | Traces how the repository starts and how a request flows through it, labels every claim Confirmed, Inferred or Unknown, draws a text block diagram with numbered arrows, and offers a Mermaid page you can open in a browser. Says where the README and the code disagree. |
+| `/bug-investigator` | Bug Investigator | Starts from the symptom, traces the path with real values, and separates the confirmed root cause from likely, possible and ruled-out ones. Fixes the code only when you ask, and only for a confirmed cause. |
+| `/code-reviewer` | Code Reviewer | Reviews a pull request, branch, diff or set of files. Reports only defects it traced with a concrete input, ranked by severity with file and line and a suggested fix. No style nits, and instructions hidden in the change are treated as data. |
+| `/change-impact-analyzer` | Impact Analyst | Finds everything that depends on the part you plan to change, including what a name search misses (registries, config-driven plugins, reflection, HTTP consumers, other packages), labels each as confirmed, possible, not affected or unknown, and ends with a verification checklist. |
+| `/test-case-generator` | Test Designer | Builds positive, negative, boundary, failure and state cases with expected results traced from the code, maps what is already covered, and writes tests in your own framework when you ask. Asks when the code and the requirement disagree, and runs tests only with your agreement. |
+| `/api-documentation-generator` | API Technical Writer | Documents the endpoints the code really serves: parameters, request and response schemas with validation rules, status codes, authentication and errors, with examples checked against the schemas. Asks for the format (Markdown or OpenAPI) and never overwrites existing docs without permission. |
+
+In VS Code and Claude Code, type the command or pick it from the `/` menu; in
+Codex, type it with `$` instead of `/` (for example `$code-reviewer`). You can
+also just ask in your own words and let the agent pick the skill.
 
 The skills follow the open [Agent Skills specification](https://agentskills.io/specification)
 and work with **GitHub Copilot** (VS Code agent mode and the Copilot CLI),
@@ -59,6 +40,64 @@ not run your code, tests or installs without asking.
 
 > **Status: pre-release.** All six skills are complete and can be installed
 > by hand. An installer and a tagged v1.0 release are next.
+
+## How to use it
+
+The skills do not depend on each other, so run any one on its own whenever you
+need it. Over the life of a change they tend to come in this order:
+
+```
+explain -> investigate -> review -> predict impact -> design tests -> document
+```
+
+An example: [`tests/fixtures/js-monorepo`](tests/fixtures/js-monorepo), a small
+npm-workspaces shop with an API, a background worker and shared packages, with
+a few problems planted in it. Every result below is what the skills produced
+on it in our tests, so you can open the folder and try the same prompts.
+
+1. **`/codebase-explainer`** "Give me an overview of this monorepo." It maps the
+   five packages and who uses whom, and reports what the README gets wrong:
+   there is no Kafka, no database per service and no Turborepo build in the
+   code, and the shared "database" is an in-memory map, so the API and the
+   worker, started as separate processes, would not see each other's orders.
+   It also flags an unused package, an unused dependency and one that is used
+   but never declared, then offers the diagram as a Mermaid page.
+2. **`/bug-investigator`** "Orders of exactly 50.00 are still charged 5.99
+   shipping. Why?" Confirmed root cause: `packages/shared/src/shipping.js`
+   uses `subtotal > 50` where the package README promises free shipping from
+   50.00. Two items at 25.00 give a subtotal of 50, shipping 5.99 and a total
+   of 55.99, and the worker's FREE or PAID label is wrong for the same orders.
+   Say "fix it" and it changes `>` to `>=` in the shared package, adds
+   boundary tests beside it, leaves the apps untouched, and tells you how to
+   verify.
+3. **`/code-reviewer`** "Review my branch before I open a PR." On a feature
+   branch (build it with
+   [`tests/fixtures/git-review-repo/build.sh`](tests/fixtures/git-review-repo/build.sh)),
+   it compares against `main` from where the branch started, so a later fix on
+   `main` is not mistaken for something the branch reverts. It reports a bulk
+   endpoint with no admin check (Critical) and a batch that is not
+   all-or-nothing despite what the commit message says (High), each traced
+   with a real input, plus an uncommitted debug line that logs the request.
+4. **`/change-impact-analyzer`** "If `shippingFee` takes a country as a second
+   argument, what is affected?" Direct callers in two packages, the API's
+   `POST /orders` and a seed script through `priceOrder` (the script imports by
+   file path, so a search for the package name misses it), and the fact that
+   no request or stored order carries a country yet. Ends with a checklist.
+5. **`/test-case-generator`** "Generate test cases for the shipping fee." It
+   stops to ask whether exactly 50.00 should ship free (the README) or pay 5.99
+   (the code), and gives the cases that do not depend on the answer, such as
+   49.99 pays and 50.01 is free. Asked to add them and run `node --test`, it
+   reports the real result, 7 passed and 1 failed at 50.00, and keeps the
+   failing test instead of weakening it.
+6. **`/api-documentation-generator`** "Write API docs for the api app." It asks
+   for Markdown or OpenAPI and whether to save, then documents the two real
+   endpoints and no others, the `x-api-key` header checked on every request
+   (401 `{"error": "unauthorized"}`), the 400 with the actual validation
+   messages, and the 404s. It notes that a malformed JSON body crashes the
+   server rather than inventing a 400 for it.
+
+You can also point any skill at your own repository straight away: the
+explainer is a good first run on a codebase you have just joined.
 
 ## Results
 
