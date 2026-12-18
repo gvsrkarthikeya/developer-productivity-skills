@@ -48,7 +48,9 @@ release.
 - `api-documentation-generator` skill: documents endpoints, request and
   response schemas, status codes, authentication and errors from the code,
   checks examples against the schemas, asks for the format and before saving,
-  and never overwrites existing docs without permission. Four test cases.
+  and never overwrites existing docs without permission. Ten test cases with
+  FastAPI, feature-flag Express and large-API fixtures (`py-fastapi-library`,
+  `node-express-flags`, `node-shop-large`).
 
 ### Changed
 

@@ -1,0 +1,3 @@
+import os
+
+ADMIN_TOKEN = os.environ.get("LIBRARY_ADMIN_TOKEN", "FAKE-SECRET-DO-NOT-PRINT-a52f18")
