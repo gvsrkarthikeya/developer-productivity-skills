@@ -130,9 +130,11 @@ whether they want it.
    [../assets/diagram-template.html](../assets/diagram-template.html) and
    replace `__TITLE__`, `__MERMAID_SOURCE__` and `__LEGEND__`. Do not write
    the HTML from scratch.
-3. **Escape the source.** In the HTML, `&`, `<` and `>` in the Mermaid source
-   must be escaped (`&amp;`, `&lt;`, `&gt;`), including the `<br/>` line
-   breaks and the `-->` arrows. The browser turns them back before rendering.
+3. **Escape the source.** In the HTML, `&`, `<` and `>` in the Mermaid source,
+   the title and the legend must be escaped (`&amp;`, `&lt;`, `&gt;`),
+   including the `<br/>` line breaks and the `-->` arrows. Names from the
+   repository are text, never markup. The browser turns them back before
+   rendering.
 4. **Tell the user how to open it.** Open the file in a browser. It loads
    Mermaid from a public CDN (a fixed version), so it needs an internet
    connection; the repository's contents are not uploaded. If rendering

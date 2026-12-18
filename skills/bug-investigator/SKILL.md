@@ -60,9 +60,13 @@ result.
 - Config files (`application.yml`, `appsettings.json`, `config.*`) can hold
   secrets inline. Do not print one whole. Read it with secret-looking lines
   filtered out, for example
-  `grep -n -v -i -E 'key|secret|token|passw|credential' <file>`, and list the
-  secret key names separately if they matter. If a value does show up, never
-  repeat it and tell the user briefly which file exposed it.
+  `grep -n -v -i -E 'key|secret|token|passw|pwd|credential|auth|private|cert|bearer|dsn|://[^/[:space:]]*@|^[[:space:]]*[A-Za-z0-9+/=]{40,}[[:space:]]*$' <file>`,
+  and list the secret key names separately if they matter.
+  The filter is best-effort: treat connection strings with a `user:password@`
+  part, and multi-line values such as `-----BEGIN` key blocks, as secret even
+  if a line slips through.
+  If a value does show up, never repeat it and tell the user briefly which
+  file exposed it.
 
 ## Workflow
 

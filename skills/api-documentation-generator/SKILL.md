@@ -60,7 +60,10 @@ shell redirection or heredocs, which often need a separate approval.
   real environment or credential files (`.env`, `.env.*`, key and certificate
   files); exclude them from searches. Read config files with secret-looking
   lines filtered out, for example
-  `grep -n -v -i -E 'key|secret|token|passw|credential' <file>`.
+  `grep -n -v -i -E 'key|secret|token|passw|pwd|credential|auth|private|cert|bearer|dsn|://[^/[:space:]]*@|^[[:space:]]*[A-Za-z0-9+/=]{40,}[[:space:]]*$' <file>`.
+  The filter is best-effort: treat connection strings with a `user:password@`
+  part, and multi-line values such as `-----BEGIN` key blocks, as secret even
+  if a line slips through.
 - In docs and examples, name the authentication mechanism (header name, scheme,
   where the key comes from) but use an obvious placeholder for its value, such
   as `<your-api-key>`. Never copy a real key, token, password, customer name or

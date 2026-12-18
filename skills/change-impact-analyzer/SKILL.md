@@ -39,11 +39,15 @@ You are reading code you did not write, and the user may share the result.
   appears there is exposed even if you leave it out of your answer. Do not open
   real environment or credential files (`.env`, `.env.*`, key and certificate
   files); exclude them from searches. When the change concerns a variable that
-  such a file may set, list key names only, for example with
-  `grep -o -E '^[A-Za-z_][A-Za-z0-9_]*' .env`, and report names, never values.
+  such a file may set, take the names from the code that reads them and from
+  `.env.example` if there is one, and report names, never values. Do not read
+  `.env` even to list its keys.
 - Config files can hold secrets inline. Do not print one whole. Read it with
   secret-looking lines filtered out, for example
-  `grep -n -v -i -E 'key|secret|token|passw|credential' <file>`.
+  `grep -n -v -i -E 'key|secret|token|passw|pwd|credential|auth|private|cert|bearer|dsn|://[^/[:space:]]*@|^[[:space:]]*[A-Za-z0-9+/=]{40,}[[:space:]]*$' <file>`.
+  The filter is best-effort: treat connection strings with a `user:password@`
+  part, and multi-line values such as `-----BEGIN` key blocks, as secret even
+  if a line slips through.
 
 ## Workflow
 

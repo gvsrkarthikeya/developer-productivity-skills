@@ -71,6 +71,17 @@ release.
 - `codebase-explainer` diagrams draw calls from the caller, and returns go in
   the key.
 
+### Security
+
+- The config-file filter in every skill now also hides passwords inside
+  connection strings, `auth`, `pwd`, `dsn`, certificate and private-key lines,
+  and the skills treat multi-line values as secret even if a line slips
+  through.
+- `change-impact-analyzer` takes environment variable names from the code and
+  `.env.example` and no longer reads `.env` to list keys.
+- Diagram pages escape the title and legend as well as the Mermaid source.
+- The release workflow pins its actions to commit SHAs.
+
 ### Removed
 
 - The planned installer. Skills are installed by copying their folders.

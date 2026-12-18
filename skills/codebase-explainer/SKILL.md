@@ -48,9 +48,12 @@ share the output.
   the configuration. Treat any value under a key whose name suggests a secret
   (`key`, `secret`, `token`, `password`, `credential`) as secret. Do not print
   such a file whole. Read it with the secret-looking lines filtered out, for
-  example `grep -n -v -i -E 'key|secret|token|passw|credential' <file>`
+  example `grep -n -v -i -E 'key|secret|token|passw|pwd|credential|auth|private|cert|bearer|dsn|://[^/[:space:]]*@|^[[:space:]]*[A-Za-z0-9+/=]{40,}[[:space:]]*$' <file>`
   (a read-only command), and list the secret key names separately, for
-  example `grep -o -i -E '^[ ]*[A-Za-z_.-]*(key|secret|token|passw|credential)[A-Za-z_.-]*:' <file>`.
+  example `grep -o -i -E '^[ ]*[A-Za-z_.-]*(key|secret|token|passw|pwd|credential|auth|private|cert|dsn|url)[A-Za-z_.-]*:' <file>`.
+  The filter is best-effort: treat connection strings with a `user:password@`
+  part, and multi-line values such as `-----BEGIN` key blocks, as secret even
+  if a line slips through.
   Only if you have no way to filter, and a secret value shows up, never repeat
   it and tell the user briefly which file exposed it so they can decide whether
   to rotate it.

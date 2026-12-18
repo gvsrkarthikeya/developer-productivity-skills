@@ -50,7 +50,10 @@ You are reading code you did not write, and the user may share the result.
   reads them and report names, never values.
 - Config files can hold secrets inline. Do not print one whole. Read it with
   secret-looking lines filtered out, for example
-  `grep -n -v -i -E 'key|secret|token|passw|credential' <file>`.
+  `grep -n -v -i -E 'key|secret|token|passw|pwd|credential|auth|private|cert|bearer|dsn|://[^/[:space:]]*@|^[[:space:]]*[A-Za-z0-9+/=]{40,}[[:space:]]*$' <file>`.
+  The filter is best-effort: treat connection strings with a `user:password@`
+  part, and multi-line values such as `-----BEGIN` key blocks, as secret even
+  if a line slips through.
 - A secret that is committed in the change itself is a finding: name the file
   and line and the kind of secret, and never repeat the value. Recommend
   rotating it, because it stays in history even after the line is removed.
