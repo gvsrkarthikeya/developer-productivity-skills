@@ -27,32 +27,80 @@ Copilot.
 | `test-case-generator` | Design test scenarios from the actual implementation, and write tests in the repo's own framework when asked. | Available |
 | `api-documentation-generator` | Document existing APIs from source, schemas and contracts, as Markdown or OpenAPI. | Available |
 
-## Supported agents
-
-| Agent | Project scope | Personal scope | Status |
-| --- | --- | --- | --- |
-| Claude Code | `.claude/skills/` | `~/.claude/skills/` | Not yet tested |
-| GitHub Copilot in VS Code (agent mode) | `.github/skills/` | `~/.copilot/skills/` | Early results: skills are picked automatically; see [tests/compatibility](tests/compatibility) |
-| GitHub Copilot CLI | `.github/skills/` | `~/.copilot/skills/` | Not yet tested |
-
-GitHub documents Agent Skills support for the Copilot cloud agent, Copilot
-code review and the Copilot app. These are not yet tested by this project, so
-no compatibility is claimed for them.
-
 ## Installation
 
-An installer is planned. Until it exists, copy the whole skill directory, not
-only `SKILL.md`, into one of the locations above. For example, for one project
-using Copilot:
+An installer is planned. Until then, install a skill by copying its whole
+folder from `skills/` (including its `references/`, `examples/` and `assets/`
+subfolders, not only `SKILL.md`) into a skills folder your agent reads.
+
+### 1. Get the skills
+
+```sh
+git clone https://github.com/gvsrkarthikeya/developer-productivity-skills.git
+cd developer-productivity-skills
+```
+
+### 2. Choose where to install
+
+| Agent | One project (shared with your team through the repo) | All your projects (only you) |
+| --- | --- | --- |
+| GitHub Copilot (VS Code agent mode, Copilot CLI) | `<project>/.github/skills/` | `~/.copilot/skills/` |
+| Claude Code | `<project>/.claude/skills/` | `~/.claude/skills/` |
+
+- **Project install:** the skills travel with the repository, so everyone who
+  opens the project gets them. Commit the folder if you want that.
+- **Personal install:** the skills are available in every project you open,
+  but only on your machine.
+
+### 3. Copy the skills
+
+macOS and Linux, one skill into one project for Copilot:
 
 ```sh
 mkdir -p /path/to/project/.github/skills
 cp -R skills/codebase-explainer /path/to/project/.github/skills/
 ```
 
-Install each skill in only one project location. Copilot also reads
-`.claude/skills/`, so a copy in both `.github/skills/` and `.claude/skills/`
-makes it appear twice.
+All six skills, for yourself only, for Claude Code:
+
+```sh
+mkdir -p ~/.claude/skills
+cp -R skills/* ~/.claude/skills/
+```
+
+Windows (PowerShell), all six skills for yourself, for Copilot:
+
+```powershell
+New-Item -ItemType Directory -Force "$HOME\.copilot\skills" | Out-Null
+Copy-Item -Recurse -Force skills\* "$HOME\.copilot\skills\"
+```
+
+Replace the destination with any folder from the table in step 2.
+
+### 4. Check that the agent sees them
+
+- **VS Code (Copilot agent mode):** open a new chat in agent mode, run
+  **Chat: Open Customizations** from the Command Palette and select
+  **Skills**, or type `/` in the chat box. The skills should be listed.
+- **Claude Code or Copilot CLI:** start a new session and ask "What skills do
+  you have available?".
+
+Then ask for something a skill covers, for example "Walk me through how this
+repo is put together". The agent picks the matching skill by itself; you can
+also name it, for example "Use the code-reviewer skill on my branch".
+
+### Update or remove
+
+- **Update:** pull the latest version of this repository, delete the old skill
+  folder from where you installed it, and copy it again.
+- **Remove:** delete the skill folder.
+
+### Avoid duplicates
+
+Install each skill in only one place per agent. Copilot also reads
+`.claude/skills/` in a project, so a skill in both `.github/skills/` and
+`.claude/skills/` appears twice. If you have both a personal and a project
+copy, remove one so you always know which version is running.
 
 ## Testing
 
