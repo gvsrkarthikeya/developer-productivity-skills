@@ -42,7 +42,9 @@ result.
 - Stay read-only unless the user asks for a change. Do not create, edit or delete
   files on your own. A request to fix the problem counts as asking (see
   Boundaries); a question about why it happens does not, and then you show the
-  proposed fix as a snippet without applying it.
+  proposed fix as a snippet without applying it. When you do edit, use the
+  environment's file-editing tools rather than shell redirection or heredocs,
+  which often need a separate approval and can stall the task.
 - Do not run the project's code, tests or scripts, start servers, or install
   dependencies unless the user agrees to a specific command. Reproducing a bug
   means executing code, so by default you reason statically and say the bug was

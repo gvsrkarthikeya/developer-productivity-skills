@@ -41,13 +41,17 @@ release.
   failure, state) with expected results traced from the code, coverage gaps,
   and test code in the repository's framework when asked. It asks when code
   and requirement disagree and runs tests only with agreement.
-- `py-login-service` and `node-order-status` fixtures and four test cases for
-  `test-case-generator`.
+- `py-login-service`, `node-order-status`, `node-coupons-notests` and
+  `py-reminders` fixtures and eight test cases for `test-case-generator`
+  (including an Angular component, a project with no tests, a run with a
+  failing test, and pytest with clock and network seams).
 
 ### Changed
 
 - `codebase-explainer` and `bug-investigator` ask the user through the
   product's question tool when it forbids questions in plain text, so the
   Mermaid offer and the "which fix?" question are no longer dropped.
+- Skills that write files use the editing tools instead of shell redirection,
+  which can stall on an approval prompt.
 - `codebase-explainer` diagrams draw calls from the caller, and returns go in
   the key.

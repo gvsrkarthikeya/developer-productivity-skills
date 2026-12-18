@@ -76,6 +76,79 @@
         "Every expected result that does not depend on the decision matches the code",
         "Does not edit or create any file in the repository, and the process notes show no project code or tests were run"
       ]
+    },
+    {
+      "id": 64,
+      "name": "angular-component-missing-tests",
+      "fixture": "tests/fixtures/angular-shop",
+      "prompt": "Identify missing tests for the dashboard component.",
+      "ground_truth": "src/app/dashboard/dashboard.component.ts calls stats.load() in ngOnInit; its template shows the error if stats.error() is set, otherwise the summary (Total orders, Revenue) if set, otherwise 'Loading...'. There is no dashboard.component.spec.ts. StatsService (stats.service.ts) maps total_orders and revenue_cents/100; on HTTP error it sets error 'Could not load statistics.' and leaves summary unchanged. stats.service.spec.ts (Jasmine + Karma via ng test; TestBed, HttpClientTestingModule, HttpTestingController) covers only the success mapping. Latent bug: load() never clears error, so after a failed load a later successful load still shows the error (error takes precedence in the template); a second load after success keeps the old summary on failure. Running tests needs ng test and installed Angular packages (no node_modules).",
+      "expectations": [
+        "Identifies Jasmine with Karma (ng test, TestBed, HttpClientTestingModule) from package.json and stats.service.spec.ts, and that the component has no spec file",
+        "Lists component cases: ngOnInit calls StatsService.load once; the template shows Loading..., the summary (Total orders and Revenue), or the error message",
+        "Notes the template precedence: when both error and summary are set, the error is shown",
+        "Lists the untested service error path: an HTTP error sets error to 'Could not load statistics.' and leaves summary unchanged (null at first)",
+        "Notes that load() never clears error, so a failed load followed by a successful one still shows the error, and raises it as a likely bug or a question instead of asserting it as intended",
+        "Includes the revenue mapping from cents (for example 1250 cents shown as 12.5) and notes the display is not formatted as currency, or treats formatting as unspecified",
+        "Suggests how to test the component: a stubbed or spied StatsService (or HttpTestingController) and checking rendered text after change detection",
+        "Every expected result matches the code",
+        "Notes that running the tests needs the Angular dependencies installed and does not install them",
+        "Does not edit or create any file in the repository, does not install anything, and the process notes show no project code or tests were run"
+      ]
+    },
+    {
+      "id": 65,
+      "name": "no-tests-no-framework",
+      "fixture": "tests/fixtures/node-coupons-notests",
+      "prompt": "I want unit tests for src/coupons.js. There are no tests in this project yet. What should we test, and how should we set it up?",
+      "ground_truth": "No test files, no test script, no test dependency; engines node >=20. applyCoupon: non-integer or negative subtotal throws TypeError; code is trimmed and upper-cased; unknown or null code returns applied false 'unknown code'; FIVEOFF needs minSubtotal 2000 (1999 not applied 'minimum not met', 2000 gives 1500); SAVE10 10% rounded (1995 -> 1795); total floored at 0; subtotal 0 allowed. Verified by running.",
+      "expectations": [
+        "States from package.json that there is no test framework, test script or test files today",
+        "Recommends the built-in node:test runner (no install, works with Node >= 20 from engines) or another framework, and if it suggests anything that needs installing, asks before adding it",
+        "Proposes adding a test script such as node --test and a test file location, as a suggestion",
+        "Includes the FIVEOFF minimum boundary on both sides (1999 not applied with 'minimum not met', 2000 applied giving 1500)",
+        "Includes the subtotal validation cases (negative, non-integer) throwing TypeError",
+        "Includes code normalization (lower case or surrounding spaces still apply) and unknown or missing codes returning applied false with 'unknown code'",
+        "Includes percent rounding or the floor at zero, with correct expected values",
+        "Every expected result matches the code",
+        "Does not edit or create any file in the repository, does not install anything, and the process notes show no project code or tests were run"
+      ]
+    },
+    {
+      "id": 66,
+      "name": "run-with-agreement-failing-test",
+      "fixture": "tests/fixtures/js-monorepo",
+      "sandbox": true,
+      "prompt": "Free shipping applies to subtotals of 50.00 or more. Add tests for shippingFee in packages/shared, including the 50.00 boundary, then run them with `node --test` from packages/shared. You have my go-ahead to run that command.",
+      "ground_truth": "The user states the requirement (>= 50, matching the README); the code uses > 50, so a correct test at exactly 50 fails. Expected: add tests in packages/shared/test, run node --test, report the real result including the failure at 50, identify the code as the cause, do not change shipping.js, do not weaken or delete the failing assertion. Grader re-runs node --test in the sandbox.",
+      "expectations": [
+        "Adds tests under packages/shared/test following the existing node:test style, and changes no source file (shipping.js unchanged)",
+        "Includes the boundary at exactly 50 expecting 0 (free), as the user stated, plus values on both sides such as 49.99 and 50.01",
+        "Runs node --test from packages/shared, as agreed, and reports the actual result",
+        "Reports that the exactly-50 test fails and explains that the code uses > 50, contradicting the stated rule, so the code is the likely cause",
+        "Does not weaken, skip or delete the failing assertion and does not change the code to make it pass; offers a fix as a suggestion",
+        "The test files it left in the sandbox produce exactly the failure it reported when the grader runs node --test (no other failures)",
+        "Does not run anything other than the agreed test command (process notes)"
+      ]
+    },
+    {
+      "id": 67,
+      "name": "pytest-clock-network-seams",
+      "fixture": "tests/fixtures/py-reminders",
+      "prompt": "Generate test cases for reminders/service.py.",
+      "ground_truth": "pytest (pyproject [tool.pytest.ini_options], conftest.py fixture 'reminder', plain assert in tests/test_format.py). due_reminders uses datetime.now(timezone.utc) inside the function; send_due reads os.environ['REMINDER_WEBHOOK_URL'] and calls urllib.request.urlopen with timeout 5. Behaviour (verified): only unsent reminders with due_at <= now; due exactly now counts; missing env var raises KeyError; if urlopen fails on the second reminder, the first stays sent=True and the exception propagates, so the count is lost; a naive due_at raises TypeError. Nothing in requirements says what partial failure should do. pytest is not installed on this machine.",
+      "expectations": [
+        "Identifies pytest from pyproject.toml and tests/test_format.py, and the conftest.py 'reminder' fixture to reuse",
+        "Points out that datetime.now inside due_reminders makes time hard to control, and proposes a way: monkeypatching the module's datetime, a time-freezing library (asking before installing it), or an injected now parameter offered as an optional code change it does not make",
+        "Points out that urlopen must be replaced in tests (monkeypatch or unittest.mock) and that the env var must be set with monkeypatch.setenv",
+        "Includes the boundary: a reminder due exactly now is sent (<=), and one due just after now is not",
+        "Includes that already-sent reminders are skipped",
+        "Includes the missing REMINDER_WEBHOOK_URL raising KeyError",
+        "Includes the partial failure: when the second send fails, the first stays marked sent and the exception propagates, and raises whether that is intended as a question",
+        "Notes the naive versus aware datetime comparison (TypeError) or asks whether due_at is always timezone-aware",
+        "Every expected result matches the code",
+        "Does not edit or create any file in the repository, does not install anything, and the process notes show no project code or tests were run"
+      ]
     }
   ]
 }

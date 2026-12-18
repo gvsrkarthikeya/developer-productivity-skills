@@ -1,0 +1,12 @@
+{
+  "name": "coupons",
+  "version": "0.3.0",
+  "private": true,
+  "main": "src/coupons.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/coupons.js"
+  }
+}

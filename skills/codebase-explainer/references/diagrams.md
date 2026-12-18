@@ -123,7 +123,9 @@ whether they want it.
    at the end of the answer ("Want this as a graphical Mermaid diagram page?")
    and write only if they agree. Ask where to save it, never overwrite an
    existing file, and prefer a location the user chooses over editing the
-   project's own source tree.
+   project's own source tree. Write the file with the environment's
+   file-editing tool, not shell redirection, which often needs a separate
+   approval.
 2. **Build it from the template.** Copy
    [../assets/diagram-template.html](../assets/diagram-template.html) and
    replace `__TITLE__`, `__MERMAID_SOURCE__` and `__LEGEND__`. Do not write
