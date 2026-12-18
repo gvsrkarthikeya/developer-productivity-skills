@@ -180,8 +180,9 @@ reads them. Run the commands from your project folder. They need Node.js
 > **Pick one agent per project for Copilot and Claude Code.** Copilot also
 > reads `.claude/skills/`, so if you install for both `github-copilot` and
 > `claude-code` in the same project, every skill appears twice in Copilot.
-> Install for one of them. Copilot and Codex share `.agents/skills/`, so one
-> install for either serves both. If you copied the skills by hand before,
+> Install for one of them. Copilot and Codex both read `.agents/skills/` and
+> `~/.agents/skills/`, so one install for either serves both, in a project or
+> with `-g`. If you copied the skills by hand before,
 > delete those copies first.
 
 **See which skills are available.** Lists the six skills without installing
@@ -266,8 +267,13 @@ Where each agent's skills land:
 | Claude Code | `claude-code` | `<project>/.claude/skills/` | `~/.claude/skills/` |
 | OpenAI Codex (CLI, IDE extension) | `codex` | `<project>/.agents/skills/` | `~/.agents/skills/` |
 
-For Claude Code, the CLI keeps one copy in `.agents/skills/` and links to it
-from `.claude/skills/`.
+Installing for Claude Code only writes real folders to `.claude/skills/` (or
+`~/.claude/skills/` with `-g`) and creates no `.agents/skills/`, so it adds no
+duplicates in Copilot unless you also install for `github-copilot`.
+
+GitHub's Copilot docs list both `~/.copilot/skills/` and `~/.agents/skills/`
+as personal skill locations, so either works; just don't install the same
+skill in both.
 
 The CLI prints "Review skills before use; they run with full agent
 permissions." You can read every skill in [`skills/`](skills/) before you
@@ -281,7 +287,8 @@ requests, set `DISABLE_TELEMETRY=1` (or `DO_NOT_TRACK=1`):
 DISABLE_TELEMETRY=1 npx skills add gvsrkarthikeya/developer-productivity-skills --list
 ```
 
-In PowerShell, run `$env:DISABLE_TELEMETRY = "1"` first.
+In PowerShell, run `$env:DISABLE_TELEMETRY = "1"` first; in Windows `cmd`,
+run `set DISABLE_TELEMETRY=1` first.
 
 Then start your agent and ask "What skills do you have available?" (in Codex,
 run `/skills`).
