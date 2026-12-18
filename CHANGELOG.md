@@ -6,6 +6,8 @@ release.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-18
+
 ### Added
 
 - Install, update and remove the skills with the `skills` CLI

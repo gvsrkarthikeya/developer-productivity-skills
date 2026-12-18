@@ -39,7 +39,7 @@ background, nothing is sent anywhere, and there is no telemetry. They are
 read-only by default, never open secret files or print secret values, and do
 not run your code, tests or installs without asking.
 
-> **Status: v1.0.0.** All six skills are complete. See the
+> **Status: v1.1.0.** All six skills are complete. See the
 > [changelog](CHANGELOG.md) for what is in each release.
 
 ## How to use it
