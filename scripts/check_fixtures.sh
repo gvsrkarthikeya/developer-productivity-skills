@@ -29,9 +29,9 @@ echo "Fixture test suites (these are meant to pass)"
 check "js-monorepo shared package (node:test)" \
   bash -c "cd '$F/js-monorepo/packages/shared' && node --test"
 check "node-orders-contract (node:test)" \
-  bash -c "cd '$F/node-orders-contract' && node --test test/"
+  bash -c "cd '$F/node-orders-contract' && node --test"
 check "node-order-status (node:test)" \
-  bash -c "cd '$F/node-order-status' && node --test test/"
+  bash -c "cd '$F/node-order-status' && node --test"
 check "py-login-service (unittest)" \
   bash -c "cd '$F/py-login-service' && python3 -m unittest discover -s tests -t . -q"
 for fx in py-clean-change py-checkout-review; do
