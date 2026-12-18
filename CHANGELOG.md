@@ -45,6 +45,10 @@ release.
   `py-reminders` fixtures and eight test cases for `test-case-generator`
   (including an Angular component, a project with no tests, a run with a
   failing test, and pytest with clock and network seams).
+- `api-documentation-generator` skill: documents endpoints, request and
+  response schemas, status codes, authentication and errors from the code,
+  checks examples against the schemas, asks for the format and before saving,
+  and never overwrites existing docs without permission. Four test cases.
 
 ### Changed
 
