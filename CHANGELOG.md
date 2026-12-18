@@ -6,6 +6,15 @@ release.
 
 ## [Unreleased]
 
+### Added
+
+- Install, update and remove the skills with the `skills` CLI
+  (`npx skills add gvsrkarthikeya/developer-productivity-skills`), for GitHub
+  Copilot, Claude Code and OpenAI Codex, documented command by command in the
+  README. Copying the folders by hand still works.
+- CI check that installs all six skills with `skills@1.11.0` for each agent,
+  compares them with `skills/`, and removes one.
+
 ## [1.0.0] - 2026-12-18
 
 ### Added
