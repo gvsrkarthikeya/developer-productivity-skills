@@ -103,10 +103,14 @@ skip_or_fail() {
 skills_cli() {
   local limit=()
   if command -v timeout >/dev/null 2>&1; then
-    limit=(timeout 600)
+    limit=(timeout 300)
   fi
+  mkdir -p "$NPX_DIR/tmp" "$NPX_DIR/xdg/config" "$NPX_DIR/xdg/cache" \
+    "$NPX_DIR/xdg/state" "$NPX_DIR/xdg/data"
   (cd "$NPX_DIR/proj" &&
-    HOME="$NPX_DIR/home" npm_config_cache="$NPX_DIR/npm" \
+    HOME="$NPX_DIR/home" npm_config_cache="$NPX_DIR/npm" TMPDIR="$NPX_DIR/tmp" \
+      XDG_CONFIG_HOME="$NPX_DIR/xdg/config" XDG_CACHE_HOME="$NPX_DIR/xdg/cache" \
+      XDG_STATE_HOME="$NPX_DIR/xdg/state" XDG_DATA_HOME="$NPX_DIR/xdg/data" \
       DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 \
       ${limit[@]+"${limit[@]}"} npx -y skills@1.11.0 "$@" </dev/null)
 }
