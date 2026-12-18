@@ -2,7 +2,7 @@
 
 ## Security defaults
 
-All skills, and the installer once it exists, follow these defaults:
+All skills follow these defaults:
 
 - Read-only by default; no file modification unless the user requests it.
   Two skills change files on request: `bug-investigator` applies a fix for a
@@ -13,13 +13,6 @@ All skills, and the installer once it exists, follow these defaults:
 - Do not install dependencies without permission.
 - Do not perform destructive actions without confirmation.
 - Side effects, including filesystem and network access, are documented.
-
-## Installer guarantees (planned)
-
-- Validates skill identifiers and all paths; prevents path traversal.
-- Handles symlinks safely.
-- Detects conflicts and locally modified files; never overwrites silently.
-- Never deletes an entire agent directory.
 
 ## Reporting a vulnerability
 

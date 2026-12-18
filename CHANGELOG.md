@@ -53,6 +53,13 @@ release.
   `node-express-flags`, `node-shop-large`).
 - OpenAI Codex install instructions (`.agents/skills/`, `~/.agents/skills/`),
   and a `codex` option in the real-agent trial kit.
+- CI: `scripts/validate.py` checks every skill against the Agent Skills
+  specification, all doc links, the test cases and secrets;
+  `scripts/check_fixtures.sh` runs the fixture suites, guards the planted
+  defects and checks the build and trial scripts. GitHub Actions runs both on
+  every push and pull request, on Linux and macOS.
+- Release workflow: a version tag creates a GitHub release with the changelog
+  section as notes and a zip of the skills.
 
 ### Changed
 
@@ -63,3 +70,7 @@ release.
   which can stall on an approval prompt.
 - `codebase-explainer` diagrams draw calls from the caller, and returns go in
   the key.
+
+### Removed
+
+- The planned installer. Skills are installed by copying their folders.

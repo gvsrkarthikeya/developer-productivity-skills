@@ -9,7 +9,7 @@ a skill is accepted only if it measurably improves agent output and stays safe.
 2. Open an issue for any substantial change and describe the problem and the intended workflow.
 3. Use synthetic fixtures only.
 4. Add or update tests.
-5. Run validation.
+5. Run the checks (see below).
 6. Submit a focused pull request.
 
 ## Skill checklist
@@ -49,6 +49,28 @@ deep. Add `scripts/` or `assets/` only when justified.
   [tests/compatibility/real-agent-trial.md](tests/compatibility/real-agent-trial.md)
   and record what you observed in `tests/compatibility/`.
 
+## Checks
+
+Run both before opening a pull request. CI runs them on every push and pull
+request.
+
+```sh
+python3 scripts/validate.py         # skills against the spec, doc links, test cases, secrets
+bash scripts/check_fixtures.sh      # fixture suites, planted defects, build and trial scripts
+```
+
+`check_fixtures.sh` needs Python 3 and Node.js 20 or newer, and installs
+nothing.
+
+## Releasing
+
+1. Move the `[Unreleased]` entries in `CHANGELOG.md` under a new heading,
+   `## [X.Y.Z] - YYYY-MM-DD`, following Semantic Versioning.
+2. Commit, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. The release workflow validates the repository, creates the GitHub release
+   with that changelog section as its notes, and attaches
+   `openagentskills-vX.Y.Z.zip` with the skills.
+
 ## Content rules
 
 Do not include:
@@ -60,9 +82,3 @@ Do not include:
 
 By submitting a contribution you confirm you have the right to contribute it
 under this project's [MIT license](LICENSE).
-
-## Installer changes
-
-The installer must never overwrite silently, delete whole agent directories,
-follow unsafe symlinks, or accept path traversal. Changes need tests for each
-of these behaviors.

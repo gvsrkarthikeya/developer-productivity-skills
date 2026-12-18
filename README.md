@@ -1,5 +1,6 @@
 # OpenAgentSkills: Evidence-First Skills for Coding Agents
 
+[![CI](https://github.com/gvsrkarthikeya/developer-productivity-skills/actions/workflows/ci.yml/badge.svg)](https://github.com/gvsrkarthikeya/developer-productivity-skills/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-spec-2f6fb0.svg)](https://agentskills.io/specification)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-skills-d97757.svg)](#quick-start)
@@ -38,8 +39,8 @@ background, nothing is sent anywhere, and there is no telemetry. They are
 read-only by default, never open secret files or print secret values, and do
 not run your code, tests or installs without asking.
 
-> **Status: pre-release.** All six skills are complete and can be installed
-> by hand. An installer and a tagged v1.0 release are next.
+> **Status: pre-release.** All six skills are complete. A tagged v1.0 release
+> is next.
 
 ## How to use it
 
@@ -176,6 +177,10 @@ git clone https://github.com/gvsrkarthikeya/developer-productivity-skills.git
 cd developer-productivity-skills
 ```
 
+Or download `openagentskills-vX.Y.Z.zip` from the
+[Releases page](https://github.com/gvsrkarthikeya/developer-productivity-skills/releases)
+and unzip it; it contains the same `skills/` folder.
+
 **GitHub Copilot in VS Code, for one project** (shared with everyone who opens
 the repository, if you commit the folder)
 
@@ -299,6 +304,7 @@ whether to save. Answer it in the same chat.
 | [`tests/test-cases/`](tests/test-cases/) | Test prompts, ground truth and expectations, one file per skill |
 | [`tests/fixtures/`](tests/fixtures/) | The small synthetic repositories the tests run against |
 | [`tests/compatibility/`](tests/compatibility/) | Results observed in real products, and a [trial kit](tests/compatibility/real-agent-trial.md) to run your own |
+| [`scripts/`](scripts/) | `validate.py` (skills against the spec, links, test cases, secrets) and `check_fixtures.sh` (fixture behavior), run by CI on every push |
 | [`CHANGELOG.md`](CHANGELOG.md) | Changes by release |
 
 ## Safety
