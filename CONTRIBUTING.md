@@ -60,7 +60,13 @@ bash scripts/check_fixtures.sh      # fixture suites, planted defects, build and
 ```
 
 `check_fixtures.sh` needs Python 3 and Node.js 20 or newer, and installs
-nothing.
+nothing into the repository. Its `npx skills` check also needs Node.js 22.20
+or newer and network access, and is skipped outside CI when either is
+missing.
+
+CI installs every skill with `npx -y skills@1.11.0` for `claude-code`, `codex`
+and `github-copilot`, checks the installed files match `skills/`, and removes
+one again. A skill must stay installable that way.
 
 ## Releasing
 

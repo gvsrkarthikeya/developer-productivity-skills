@@ -164,9 +164,129 @@ principles run through all six skills:
 ## Quick start
 
 You need GitHub Copilot (VS Code in agent mode, or the Copilot CLI), Claude
-Code or OpenAI Codex (CLI or IDE extension), and `git`.
+Code or OpenAI Codex (CLI or IDE extension). To install with one command you
+also need Node.js 22.20 or newer; without Node, you need `git` or the release
+zip.
 
 ### Install
+
+#### One command (recommended)
+
+The free, MIT-licensed [`skills` CLI](https://github.com/vercel-labs/skills)
+downloads the skills from this repository and puts them where your agent
+reads them. Run the commands from your project folder. They need Node.js
+22.20 or newer; check with `node --version`.
+
+> **Pick one agent per project for Copilot and Claude Code.** Copilot also
+> reads `.claude/skills/`, so if you install for both `github-copilot` and
+> `claude-code` in the same project, every skill appears twice in Copilot.
+> Install for one of them. Copilot and Codex share `.agents/skills/`, so one
+> install for either serves both. If you copied the skills by hand before,
+> delete those copies first.
+
+**See which skills are available.** Lists the six skills without installing
+anything.
+
+```sh
+npx skills add gvsrkarthikeya/developer-productivity-skills --list
+```
+
+**Choose from a menu.** With no other flags, the CLI asks which skills, which
+agents and where to install, then asks you to confirm.
+
+```sh
+npx skills add gvsrkarthikeya/developer-productivity-skills
+```
+
+**Install one skill.** Installs only `code-reviewer`.
+
+```sh
+npx skills add gvsrkarthikeya/developer-productivity-skills --skill code-reviewer
+```
+
+**Install several skills.** Put the names after one `--skill`, separated by
+spaces. Skills you already installed stay installed.
+
+```sh
+npx skills add gvsrkarthikeya/developer-productivity-skills --skill bug-investigator test-case-generator
+```
+
+**Install all six skills.** `'*'` means every skill; keep the quotes.
+
+```sh
+npx skills add gvsrkarthikeya/developer-productivity-skills --skill '*'
+```
+
+In Windows `cmd`, use double quotes: `--skill "*"`. In PowerShell, `'*'`
+works as shown.
+
+**Choose the agent with `-a`.** Without `-a`, the CLI asks or uses the agents
+it detects. Name one agent to install for that agent only:
+
+```sh
+# GitHub Copilot (VS Code agent mode, Copilot CLI): installs to .agents/skills/
+npx skills add gvsrkarthikeya/developer-productivity-skills --skill '*' -a github-copilot
+
+# Claude Code: installs to .claude/skills/
+npx skills add gvsrkarthikeya/developer-productivity-skills --skill '*' -a claude-code
+
+# OpenAI Codex (CLI, IDE extension): installs to .agents/skills/
+npx skills add gvsrkarthikeya/developer-productivity-skills --skill '*' -a codex
+```
+
+**Install for all your projects with `-g`.** Installs into your personal
+folders under `~` instead of the current project.
+
+```sh
+npx skills add gvsrkarthikeya/developer-productivity-skills --skill '*' -a claude-code -g
+```
+
+**Install in CI or a script, without prompts.** `-y` skips the CLI's
+confirmations, and `npx -y` skips npx's own question about downloading the
+CLI. Name the skills and the agent so nothing is left to a prompt. The
+version after `@` pins the CLI; these docs were tested with `skills@1.11.0`.
+
+```sh
+npx -y skills@1.11.0 add gvsrkarthikeya/developer-productivity-skills --skill '*' -a github-copilot -y
+```
+
+**See what is installed.** Lists the skills in the current project; add `-g`
+for your personal folders.
+
+```sh
+npx skills list
+npx skills list -g
+```
+
+Where each agent's skills land:
+
+| Agent | `-a` value | One project | All your projects (`-g`) |
+| --- | --- | --- | --- |
+| GitHub Copilot (VS Code agent mode, Copilot CLI) | `github-copilot` | `<project>/.agents/skills/` | `~/.agents/skills/` |
+| Claude Code | `claude-code` | `<project>/.claude/skills/` | `~/.claude/skills/` |
+| OpenAI Codex (CLI, IDE extension) | `codex` | `<project>/.agents/skills/` | `~/.agents/skills/` |
+
+For Claude Code, the CLI keeps one copy in `.agents/skills/` and links to it
+from `.claude/skills/`.
+
+The CLI prints "Review skills before use; they run with full agent
+permissions." You can read every skill in [`skills/`](skills/) before you
+install it.
+
+**Telemetry.** The skills themselves send nothing, but the `skills` CLI sends
+anonymous usage telemetry. To turn it off, together with its security-audit
+requests, set `DISABLE_TELEMETRY=1` (or `DO_NOT_TRACK=1`):
+
+```sh
+DISABLE_TELEMETRY=1 npx skills add gvsrkarthikeya/developer-productivity-skills --list
+```
+
+In PowerShell, run `$env:DISABLE_TELEMETRY = "1"` first.
+
+Then start your agent and ask "What skills do you have available?" (in Codex,
+run `/skills`).
+
+#### Without Node: copy the folders
 
 Clone the repository, then copy the skill folders into a folder your agent
 reads. Copy whole folders, not only `SKILL.md`: the skills use their
@@ -290,6 +410,53 @@ whether to save. Answer it in the same chat.
 
 ### Update and remove
 
+If you installed with `npx skills`, run these from the same project folder.
+Add `-g` to `update` or `remove` to work on your personal folders instead.
+
+**Check for updates.** Reports which installed skills have a newer version,
+without changing anything.
+
+```sh
+npx skills check
+```
+
+**Update all skills.** Updates every installed skill to the latest version.
+
+```sh
+npx skills update
+```
+
+**Update one skill.** Updates only the skill you name.
+
+```sh
+npx skills update code-reviewer
+```
+
+**Remove one skill.** Removes it for every agent it was installed for; `-y`
+skips the confirmation.
+
+```sh
+npx skills remove code-reviewer -y
+```
+
+**Remove several skills.** List the names, separated by spaces.
+
+```sh
+npx skills remove bug-investigator test-case-generator -y
+```
+
+**Remove from your personal folders.** `-g` removes a skill installed with
+`-g` (from `~/.claude/skills/` or `~/.agents/skills/`).
+
+```sh
+npx skills remove -g code-reviewer -y
+```
+
+Without names, `npx skills remove` shows a menu of installed skills to pick
+from.
+
+If you copied the folders by hand:
+
 | To | Do |
 | --- | --- |
 | Update | `git pull` in the clone, delete the installed skill folders, and copy them again |
@@ -304,7 +471,7 @@ whether to save. Answer it in the same chat.
 | [`tests/test-cases/`](tests/test-cases/) | Test prompts, ground truth and expectations, one file per skill |
 | [`tests/fixtures/`](tests/fixtures/) | The small synthetic repositories the tests run against |
 | [`tests/compatibility/`](tests/compatibility/) | Results observed in real products, and a [trial kit](tests/compatibility/real-agent-trial.md) to run your own |
-| [`scripts/`](scripts/) | `validate.py` (skills against the spec, links, test cases, secrets) and `check_fixtures.sh` (fixture behavior), run by CI on every push |
+| [`scripts/`](scripts/) | `validate.py` (skills against the spec, links, test cases, secrets) and `check_fixtures.sh` (fixture behavior, and installing and removing the skills with `npx skills`), run by CI on every push |
 | [`CHANGELOG.md`](CHANGELOG.md) | Changes by release |
 
 ## Safety
