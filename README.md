@@ -6,7 +6,7 @@
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-skills-d97757.svg)](#quick-start)
 [![GitHub Copilot](https://img.shields.io/badge/GitHub%20Copilot-skills-000000.svg)](#quick-start)
 [![OpenAI Codex](https://img.shields.io/badge/OpenAI%20Codex-skills-10a37f.svg)](#quick-start)
-![Status: pre-release](https://img.shields.io/badge/status-pre--release-orange.svg)
+[![Release](https://img.shields.io/github/v/release/gvsrkarthikeya/developer-productivity-skills)](https://github.com/gvsrkarthikeya/developer-productivity-skills/releases)
 
 Our measurement on 41 synthetic test cases: agents following the skills met
 **99% of the expectations** (448 of 453), against **76%** (345 of 452) for the
@@ -39,8 +39,8 @@ background, nothing is sent anywhere, and there is no telemetry. They are
 read-only by default, never open secret files or print secret values, and do
 not run your code, tests or installs without asking.
 
-> **Status: pre-release.** All six skills are complete. A tagged v1.0 release
-> is next.
+> **Status: v1.0.0.** All six skills are complete. See the
+> [changelog](CHANGELOG.md) for what is in each release.
 
 ## How to use it
 

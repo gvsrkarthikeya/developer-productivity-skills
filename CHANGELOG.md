@@ -6,6 +6,8 @@ release.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-18
+
 ### Added
 
 - MIT license, README, contributing guide and security policy.
