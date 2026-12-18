@@ -37,6 +37,12 @@ release.
   references, with impact labels, test impact and a verification checklist.
 - `node-orders-contract` fixture and four test cases for
   `change-impact-analyzer`.
+- `test-case-generator` skill: scenario tables (positive, negative, boundary,
+  failure, state) with expected results traced from the code, coverage gaps,
+  and test code in the repository's framework when asked. It asks when code
+  and requirement disagree and runs tests only with agreement.
+- `py-login-service` and `node-order-status` fixtures and four test cases for
+  `test-case-generator`.
 
 ### Changed
 
