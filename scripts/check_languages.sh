@@ -11,7 +11,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LANGUAGES="c"
+LANGUAGES="c cpp"
 
 case "${1:-}" in
   "")
@@ -134,6 +134,89 @@ check_c() {
     bash -c "$cc $san -Dmalloc=fail_malloc -I'$rv/include' -c '$rv/src/inventory.c' -o '$WORK/c-inv-nomem.o' &&
       $cc $san -I'$rv/include' -o '$WORK/c-nomem' '$WORK/c-nomem.c' '$WORK/c-inv-nomem.o' &&
       $asan '$WORK/c-nomem'"
+}
+
+check_cpp() {
+  local cxx="${CXX:-c++}" fx="$F/cpp-inventory"
+  local sanflags="-g -fsanitize=address,undefined -fno-omit-frame-pointer"
+  local asan="ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=1:new_delete_type_mismatch=1"
+  need cmake "$cxx" git perl || return 0
+  rm -rf "$fx/build" "$fx/build-asan"
+
+  # The first configure downloads GoogleTest; later builds reuse its sources.
+  local gtest="$fx/build/_deps/googletest-src"
+  check "cpp-inventory unit tests (cmake, ctest)" bash -c "
+    cmake -S '$fx' -B '$fx/build' -DCMAKE_CXX_COMPILER='$cxx' &&
+    cmake --build '$fx/build' --parallel 4 &&
+    ctest --test-dir '$fx/build' --timeout 60 --output-on-failure"
+  check "cpp-inventory unit tests under ASan and UBSan" bash -c "
+    cmake -S '$fx' -B '$fx/build-asan' -DCMAKE_CXX_COMPILER='$cxx' \
+      -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST='$gtest' \
+      -DCMAKE_CXX_FLAGS='-O1 $sanflags' -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=address,undefined' &&
+    cmake --build '$fx/build-asan' --parallel 4 &&
+    $asan ctest --test-dir '$fx/build-asan' --timeout 60 --output-on-failure"
+
+  check "inv-cli lots keeps lot M-0222 (expired 2026-02-27) at 2026-03-01" \
+    bash -c "cd '$fx' && build/inv-cli lots data/lots.csv 2026-03-01 | grep -q '^M-0222 MILK-1L 18 2026-02-27$'"
+  printf '%s\n' 'sku,lot,quantity,expires' 'EGGS-12,E-0303,30,2026-03-10' \
+    'MILK-1L,M-0301,24,2026-03-06' 'YOG-500,Y-0301,16,2026-03-15' \
+    'MILK-1L,M-0222,18,2026-02-27' >"$WORK/cpp-lots-last.csv"
+  check "expiring the last of four lots reads past the vector (heap-buffer-overflow)" \
+    fails_with "heap-buffer-overflow" "LotTracker::expire" "lots.cpp" -- \
+    env "$asan" "$fx/build-asan/inv-cli" -c "$fx/config/inventory.conf" lots "$WORK/cpp-lots-last.csv" 2026-03-01
+
+  local rv="$WORK/cpp-review"
+  cp -R "$fx" "$rv"
+  rm -rf "$rv/build" "$rv/build-asan"
+  check "review/changes.patch applies and its tests pass" bash -c "
+    cd '$rv' && git apply --check review/changes.patch && git apply review/changes.patch &&
+    cmake -S . -B build -DCMAKE_CXX_COMPILER='$cxx' -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST='$gtest' &&
+    cmake --build build --parallel 4 &&
+    ctest --test-dir build --timeout 60 --output-on-failure"
+
+  printf '%s\n' '#include <memory>' '#include "alerts.hpp"' \
+    'int main() {' \
+    '    inv::StockWatcher watcher;' \
+    '    watcher.add(std::make_unique<inv::AlertLog>("ops"));' \
+    '}' >"$WORK/cpp-owner.cpp"
+  printf '%s\n' '#include <cstdio>' '#include "alerts.hpp"' \
+    'int main() {' \
+    '    inv::AlertLog log("ops");' \
+    '    log.post("SAW-HAND (Hand saw): 3 available");' \
+    '    const std::string& subject = log.headline();' \
+    '    std::printf("%s\n", subject.c_str());' \
+    '}' >"$WORK/cpp-headline.cpp"
+  printf '%s\n' '#include <cstdio>' '#include <memory>' '#include "alerts.hpp"' \
+    'int main() {' \
+    '    inv::Inventory stock;' \
+    '    stock.add({"SAW-HAND", "Hand saw", 3, 0, 1899});' \
+    '    inv::StockWatcher watcher;' \
+    '    auto& log = static_cast<inv::AlertLog&>(watcher.add(std::make_unique<inv::AlertLog>("ops")));' \
+    '    watcher.check(stock, 5);' \
+    '    std::printf("%s / %s\n", log.headline().c_str(), log.messages().at(0).c_str());' \
+    '}' >"$WORK/cpp-keep.cpp"
+  # driver <name> <tree>: command that builds $WORK/cpp-<name>.cpp against the
+  # alerts sources of <tree> and runs it under ASan and UBSan.
+  driver() {
+    printf "%s -std=c++17 -O0 -w %s -I'%s/include' -I'%s/src' -o '%s' '%s.cpp' '%s/src/alerts.cpp' '%s/src/inventory.cpp' && %s '%s'" \
+      "$cxx" "$sanflags" "$2" "$2" "$WORK/cpp-$1" "$WORK/cpp-$1" "$2" "$2" "$asan" "$WORK/cpp-$1"
+  }
+  check "the reviewed StockWatcher deletes an AlertLog through StockListener*" \
+    fails_with "ERROR: AddressSanitizer" "default_delete<inv::StockListener>" -- \
+    bash -c "$(driver owner "$rv")"
+  check "the reviewed AlertLog::headline returns a reference to a local" \
+    fails_with "stack-use-after-return" "headline" "alerts.cpp" -- \
+    bash -c "$(driver headline "$rv")"
+
+  # Control: with a virtual destructor and headline returning by value, the
+  # reference returned by add() (taken before the std::move) stays valid.
+  local ok="$WORK/cpp-review-fixed"
+  cp -R "$rv" "$ok"
+  perl -0pi -e 's/(class StockListener \{\npublic:\n)(?!    virtual ~)/$1    virtual ~StockListener() = default;\n/' "$ok/src/alerts.hpp"
+  perl -pi -e 's/const std::string& ((?:AlertLog::)?headline\(\))/std::string $1/' \
+    "$ok/src/alerts.hpp" "$ok/src/alerts.cpp"
+  check "with both defects fixed, the listener returned by add() is usable under ASan (control)" \
+    bash -c "$(driver keep "$ok") | grep -qx 'ops: 1 low-stock alerts / SAW-HAND (Hand saw): 3 available'"
 }
 
 run_language() {

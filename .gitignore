@@ -26,3 +26,5 @@ venv/
 # Build outputs of the language fixtures (each fixture lists its own)
 tests/fixtures/c-inventory/build/
 tests/fixtures/c-inventory/build-asan/
+tests/fixtures/cpp-inventory/build/
+tests/fixtures/cpp-inventory/build-asan/
