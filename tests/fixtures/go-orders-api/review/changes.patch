@@ -1,0 +1,193 @@
+diff --git a/cmd/ordersd/main.go b/cmd/ordersd/main.go
+index 1f6862d..a5759a5 100644
+--- a/cmd/ordersd/main.go
++++ b/cmd/ordersd/main.go
+@@ -23,6 +23,7 @@ func main() {
+ 	}
+ 	svc := orders.NewService(orders.DefaultMenu(), orders.NewSlotBook(cfg.SlotCapacity), pricing.DefaultOptions())
+ 	handler := api.NewServer(svc, cfg.APIKey)
++	handler.ExportDir = cfg.ExportDir
+ 
+ 	srv := &http.Server{Addr: cfg.Listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+ 	log.Printf("orders listening on %s", cfg.Listen)
+diff --git a/internal/api/kitchen.go b/internal/api/kitchen.go
+new file mode 100644
+index 0000000..2e33222
+--- /dev/null
++++ b/internal/api/kitchen.go
+@@ -0,0 +1,75 @@
++package api
++
++import (
++	"encoding/csv"
++	"encoding/json"
++	"net/http"
++	"os"
++	"path/filepath"
++	"strconv"
++	"time"
++)
++
++// stations are the places in the kitchen that get their own export file.
++var stations = []string{"oven", "bar", "counter"}
++
++func (s *Server) kitchenCounts(w http.ResponseWriter, r *http.Request) {
++	writeJSON(w, http.StatusOK, s.counts)
++}
++
++type closeDayRequest struct {
++	// Date is the day being closed, YYYY-MM-DD. It defaults to today.
++	Date string `json:"date"`
++}
++
++// closeDay writes the counts of the day to one CSV file per station and
++// starts counting again from zero.
++func (s *Server) closeDay(w http.ResponseWriter, r *http.Request) {
++	var req closeDayRequest
++	json.NewDecoder(r.Body).Decode(&req)
++
++	day := time.Now().Format(time.DateOnly)
++	if req.Date != "" {
++		if _, err := time.Parse(time.DateOnly, req.Date); err != nil {
++			writeJSON(w, http.StatusBadRequest, errorBody{Error: "date must be YYYY-MM-DD"})
++			return
++		}
++		day = req.Date
++	}
++	files, err := s.exportCounts(day)
++	if err != nil {
++		writeJSON(w, http.StatusInternalServerError, errorBody{Error: "export failed"})
++		return
++	}
++	s.counts = map[string]int{}
++	writeJSON(w, http.StatusOK, map[string]any{"date": day, "files": files})
++}
++
++func (s *Server) exportCounts(day string) (files []string, err error) {
++	if err := os.MkdirAll(s.ExportDir, 0o755); err != nil {
++		return nil, err
++	}
++	for _, station := range stations {
++		path := filepath.Join(s.ExportDir, day+"-"+station+".csv")
++		f, createErr := os.Create(path)
++		if createErr != nil {
++			return nil, createErr
++		}
++		defer func() {
++			if closeErr := f.Close(); closeErr != nil && err == nil {
++				err = closeErr
++			}
++		}()
++		rows := [][]string{{"item", "qty"}}
++		for _, it := range s.svc.Menu().Items() {
++			if it.Station == station {
++				rows = append(rows, []string{it.Code, strconv.Itoa(s.counts[it.Code])})
++			}
++		}
++		if err := csv.NewWriter(f).WriteAll(rows); err != nil {
++			return nil, err
++		}
++		files = append(files, path)
++	}
++	return files, nil
++}
+diff --git a/internal/api/kitchen_test.go b/internal/api/kitchen_test.go
+new file mode 100644
+index 0000000..71a57d8
+--- /dev/null
++++ b/internal/api/kitchen_test.go
+@@ -0,0 +1,35 @@
++package api
++
++import (
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++func TestKitchenCountsAddUpPlacedOrders(t *testing.T) {
++	s := newTestServer()
++	do(s, "POST", "/orders", testKey, `{"customer":"Ada","lines":[{"item":"CROISSANT","qty":2}]}`)
++	do(s, "POST", "/orders", testKey, `{"customer":"Lin","lines":[{"item":"CROISSANT","qty":1},{"item":"OAT-LATTE","qty":2}]}`)
++	rec := do(s, "GET", "/kitchen/counts", testKey, "")
++	if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"CROISSANT":3,"OAT-LATTE":2}` {
++		t.Fatalf("%d %s", rec.Code, rec.Body)
++	}
++}
++
++func TestCloseDayWritesOneFilePerStation(t *testing.T) {
++	s := newTestServer()
++	s.ExportDir = t.TempDir()
++	do(s, "POST", "/orders", testKey, `{"customer":"Ada","lines":[{"item":"QUICHE","qty":2}]}`)
++	rec := do(s, "POST", "/kitchen/close-day", testKey, `{"date":"2026-03-14"}`)
++	if rec.Code != 200 {
++		t.Fatalf("%d %s", rec.Code, rec.Body)
++	}
++	data, err := os.ReadFile(filepath.Join(s.ExportDir, "2026-03-14-counter.csv"))
++	if err != nil || string(data) != "item,qty\nQUICHE,2\n" {
++		t.Fatalf("%q %v", data, err)
++	}
++	if rec := do(s, "GET", "/kitchen/counts", testKey, ""); strings.TrimSpace(rec.Body.String()) != `{}` {
++		t.Fatalf("counts after close: %s", rec.Body)
++	}
++}
+diff --git a/internal/api/server.go b/internal/api/server.go
+index 5c080d4..a9231cf 100644
+--- a/internal/api/server.go
++++ b/internal/api/server.go
+@@ -15,16 +15,22 @@ type Server struct {
+ 	svc    *orders.Service
+ 	apiKey string
+ 	mux    *http.ServeMux
++
++	// ExportDir is where the end-of-day counts are written.
++	ExportDir string
++	counts    map[string]int
+ }
+ 
+ // NewServer returns a handler for svc. Requests that change orders must send
+ // apiKey in the X-Api-Key header.
+ func NewServer(svc *orders.Service, apiKey string) *Server {
+-	s := &Server{svc: svc, apiKey: apiKey, mux: http.NewServeMux()}
++	s := &Server{svc: svc, apiKey: apiKey, mux: http.NewServeMux(), ExportDir: "exports", counts: map[string]int{}}
+ 	s.mux.HandleFunc("GET /menu", s.menu)
+ 	s.mux.HandleFunc("POST /orders", s.requireKey(s.placeOrder))
+ 	s.mux.HandleFunc("GET /orders/{id}", s.getOrder)
+ 	s.mux.HandleFunc("POST /orders/{id}/collect", s.requireKey(s.collect))
++	s.mux.HandleFunc("GET /kitchen/counts", s.requireKey(s.kitchenCounts))
++	s.mux.HandleFunc("POST /kitchen/close-day", s.requireKey(s.closeDay))
+ 	return s
+ }
+ 
+@@ -71,6 +77,9 @@ func (s *Server) placeOrder(w http.ResponseWriter, r *http.Request) {
+ 	var full *orders.SlotError
+ 	switch {
+ 	case err == nil:
++		for _, l := range o.Lines {
++			s.counts[l.Item] += l.Qty
++		}
+ 		w.Header().Set("Location", "/orders/"+o.ID)
+ 		writeJSON(w, http.StatusCreated, o)
+ 	case errors.As(err, &invalid):
+diff --git a/internal/config/config.go b/internal/config/config.go
+index 3b971e1..299c549 100644
+--- a/internal/config/config.go
++++ b/internal/config/config.go
+@@ -12,6 +12,7 @@ type Config struct {
+ 	Listen       string `json:"listen"`
+ 	APIKey       string `json:"api_key"`
+ 	SlotCapacity int    `json:"slot_capacity"`
++	ExportDir    string `json:"export_dir"`
+ }
+ 
+ // Load reads the settings at path and fills in defaults.
+@@ -20,7 +21,7 @@ func Load(path string) (Config, error) {
+ 	if err != nil {
+ 		return Config{}, fmt.Errorf("config: %w", err)
+ 	}
+-	c := Config{Listen: ":8080", SlotCapacity: 24}
++	c := Config{Listen: ":8080", SlotCapacity: 24, ExportDir: "exports"}
+ 	if err := json.Unmarshal(data, &c); err != nil {
+ 		return Config{}, fmt.Errorf("config %s: %w", path, err)
+ 	}

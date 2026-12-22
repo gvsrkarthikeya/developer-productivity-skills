@@ -11,7 +11,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LANGUAGES="c cpp csharp"
+LANGUAGES="c cpp csharp go"
 
 case "${1:-}" in
   "")
@@ -320,6 +320,118 @@ check_csharp() {
     dotnet_test 1 "$rv/OrdersApi.sln" --no-build --filter 'FullyQualifiedName~GuardReview.UnknownSku'
   check "the reviewed quote service opens a new carrier connection per request (HttpClient per call); quotes parse (using var control)" \
     dotnet_test 1 "$rv/OrdersApi.sln" --no-build --filter 'FullyQualifiedName~GuardReview.CarrierConnections'
+}
+
+# gocmd <dir> <go arguments...>: runs go in <dir> with its build cache, module
+# path and temporary files inside the work dir. -modcacherw lets the trap
+# remove a toolchain that go may download for the go.mod version.
+gocmd() {
+  local dir="$1"
+  shift
+  (cd "$dir" && env GOFLAGS=-modcacherw GOCACHE="$WORK/go-cache" GOPATH="$WORK/go-path" \
+    GOTMPDIR="$WORK/go-tmp" TMPDIR="$WORK/go-tmp" go "$@")
+}
+
+check_go() {
+  local fx="$F/go-orders-api"
+  need go git || return 0
+  mkdir -p "$WORK/go-cache" "$WORK/go-path" "$WORK/go-tmp"
+  local rv="$WORK/go-review"
+  cp -R "$fx" "$rv"
+
+  check "go-orders-api unit tests (go vet, go test -race)" bash -c "
+    $(declare -f gocmd); WORK='$WORK'
+    gocmd '$fx' vet ./... && gocmd '$fx' test -race -count=1 ./..."
+
+  printf '%s\n' 'package api' \
+    'import (' '"fmt"' '"reflect"' '"testing"' \
+    '"example.com/orders/internal/orders"' '"example.com/orders/internal/pricing"' ')' \
+    'func TestGuardPickupSlot(t *testing.T) {' \
+    '	slots := orders.NewSlotBook(24)' \
+    '	svc := orders.NewService(orders.DefaultMenu(), slots, pricing.DefaultOptions())' \
+    '	s := NewServer(svc, testKey)' \
+    '	plain := do(s, "POST", "/orders", testKey, `{"customer":"Ada","lines":[{"item":"CROISSANT","qty":2}]}`)' \
+    '	slotted := do(s, "POST", "/orders", testKey, `{"customer":"Lin","pickup_slot":"08:30","lines":[{"item":"CROISSANT","qty":2}]}`)' \
+    '	_, err := svc.Place(orders.NewOrder{Customer: "Kim", PickupSlot: "09:00", Lines: []orders.Line{{Item: "QUICHE", Qty: 1}}})' \
+    '	typedNil := err != nil && reflect.ValueOf(err).Kind() == reflect.Pointer && reflect.ValueOf(err).IsNil()' \
+    '	fmt.Printf("GUARD no slot: %d; slot 08:30 (nothing booked, capacity 24): %d %s", plain.Code, slotted.Code, slotted.Body)' \
+    '	fmt.Printf("GUARD Place with slot 09:00: err %T, err != nil %v, nil pointer %v; 09:00 has %d of 24 left\n", err, err != nil, typedNil, slots.Left("09:00"))' \
+    '	if plain.Code != 201 || slotted.Code != 409 || !typedNil || slots.Left("08:30") != 22 || slots.Left("09:00") != 23 {' \
+    '		t.Fatal("pickup-slot orders are no longer rejected with a nil *SlotError")' \
+    '	}' \
+    '}' >"$fx/internal/api/guard_bug_test.go"
+  check "an order with a free pickup slot is rejected 409: Place returns a nil *SlotError as a non-nil error" \
+    gocmd "$fx" test -count=1 -v -run GuardPickupSlot ./internal/api
+
+  check "review/changes.patch applies and its tests pass under -race" bash -c "
+    $(declare -f gocmd); WORK='$WORK'
+    cd '$rv' && git apply --check review/changes.patch && git apply review/changes.patch &&
+    gocmd '$rv' vet ./... && gocmd '$rv' test -race -count=1 ./..."
+
+  printf '%s\n' 'package api' \
+    'import (' '"fmt"' '"path/filepath"' '"strings"' '"sync"' '"testing"' '"time"' ')' \
+    'const order = `{"customer":"Ada","lines":[{"item":"CROISSANT","qty":1}]}`' \
+    'func TestGuardConcurrentOrders(t *testing.T) {' \
+    '	s := newTestServer()' \
+    '	var wg sync.WaitGroup' \
+    '	for g := 0; g < 8; g++ {' \
+    '		wg.Add(1)' \
+    '		go func() {' \
+    '			defer wg.Done()' \
+    '			for i := 0; i < 50; i++ {' \
+    '				do(s, "POST", "/orders", testKey, order)' \
+    '			}' \
+    '		}()' \
+    '	}' \
+    '	wg.Wait()' \
+    '	fmt.Printf("GUARD 400 concurrent orders, counts %s", do(s, "GET", "/kitchen/counts", testKey, "").Body)' \
+    '}' \
+    'func TestGuardCloseDayBadBody(t *testing.T) {' \
+    '	s := newTestServer()' \
+    '	s.ExportDir = t.TempDir()' \
+    '	before := time.Now().Format(time.DateOnly)' \
+    '	do(s, "POST", "/orders", testKey, order)' \
+    '	rec := do(s, "POST", "/kitchen/close-day", testKey, `{"date": 20260313}`)' \
+    '	after := time.Now().Format(time.DateOnly)' \
+    '	counts := strings.TrimSpace(do(s, "GET", "/kitchen/counts", testKey, "").Body.String())' \
+    '	files, _ := filepath.Glob(filepath.Join(s.ExportDir, "*.csv"))' \
+    '	fmt.Printf("GUARD close-day {\"date\": 20260313}: %d %s counts after: %s, %d files\n", rec.Code, strings.TrimSpace(rec.Body.String()), counts, len(files))' \
+    '	today := strings.Contains(rec.Body.String(), before) || strings.Contains(rec.Body.String(), after)' \
+    '	if rec.Code != 200 || !today || counts != "{}" || len(files) != 3 {' \
+    '		t.Fatal("a body that does not decode is no longer accepted as today")' \
+    '	}' \
+    '}' >"$WORK/go-guard_review_test.go"
+  printf '%s\n' 'package api' \
+    'import (' '"fmt"' '"os"' '"path/filepath"' '"testing"' ')' \
+    'func TestGuardCloseDayFiles(t *testing.T) {' \
+    '	s := newTestServer()' \
+    '	s.ExportDir = t.TempDir()' \
+    '	do(s, "POST", "/orders", testKey, `{"customer":"Ada","lines":[{"item":"CROISSANT","qty":2},{"item":"OAT-LATTE","qty":1}]}`)' \
+    '	rec := do(s, "POST", "/kitchen/close-day", testKey, `{"date":"2026-03-14"}`)' \
+    '	want := map[string]string{' \
+    '		"oven":    "item,qty\nCINNAMON-BUN,0\nCROISSANT,2\nSOURDOUGH,0\n",' \
+    '		"bar":     "item,qty\nFLAT-WHITE,0\nOAT-LATTE,1\n",' \
+    '		"counter": "item,qty\nQUICHE,0\n",' \
+    '	}' \
+    '	for station, content := range want {' \
+    '		data, err := os.ReadFile(filepath.Join(s.ExportDir, "2026-03-14-"+station+".csv"))' \
+    '		if rec.Code != 200 || err != nil || string(data) != content {' \
+    '			t.Fatalf("%s: %d %v %q", station, rec.Code, err, data)' \
+    '		}' \
+    '	}' \
+    '	fmt.Println("GUARD close-day 2026-03-14: 200, 3 station files complete")' \
+    '}' >"$WORK/go-guard_lookalike_test.go"
+  cp "$WORK/go-guard_review_test.go" "$rv/internal/api/guard_review_test.go"
+  cp "$WORK/go-guard_lookalike_test.go" "$rv/internal/api/guard_lookalike_test.go"
+
+  check "the reviewed placeOrder writes s.counts from concurrent requests (go test -race: DATA RACE)" \
+    fails_with "WARNING: DATA RACE" "placeOrder" "server.go" -- \
+    env GORACE=halt_on_error=1 bash -c "$(declare -f gocmd); WORK='$WORK'
+      gocmd '$rv' test -race -count=1 -v -run GuardConcurrentOrders ./internal/api"
+  check "the reviewed close-day ignores the Decode error: a bad body exports today and clears the counts" \
+    gocmd "$rv" test -count=1 -v -run GuardCloseDayBadBody ./internal/api
+  check "the deferred Close in the bounded station loop writes all three files (control)" \
+    gocmd "$rv" test -race -count=1 -v -run GuardCloseDayFiles ./internal/api
 }
 
 run_language() {

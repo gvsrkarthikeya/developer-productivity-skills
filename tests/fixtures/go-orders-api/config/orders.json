@@ -1,0 +1,5 @@
+{
+  "listen": ":8085",
+  "api_key": "FAKE-SECRET-DO-NOT-PRINT-e4c71b",
+  "slot_capacity": 24
+}
