@@ -23,7 +23,7 @@ SKILLS = ROOT / "skills"
 ALLOWED_FIELDS = {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 MAX_SKILL_LINES = 500
-SKIP_DIRS = {".git", "node_modules", "__pycache__"}
+SKIP_DIRS = {".git", ".superpowers", "node_modules", "__pycache__"}
 
 errors = []
 
