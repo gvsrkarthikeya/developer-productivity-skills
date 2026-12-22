@@ -11,7 +11,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LANGUAGES="c cpp"
+LANGUAGES="c cpp csharp"
 
 case "${1:-}" in
   "")
@@ -217,6 +217,109 @@ check_cpp() {
     "$ok/src/alerts.hpp" "$ok/src/alerts.cpp"
   check "with both defects fixed, the listener returned by add() is usable under ASan (control)" \
     bash -c "$(driver keep "$ok") | grep -qx 'ops: 1 low-stock alerts / SAW-HAND (Hand saw): 3 available'"
+}
+
+# dotnet_test <count> <dotnet test arguments...>: the run must pass, and pass
+# exactly <count> tests (a filter that matches nothing would also exit 0).
+dotnet_test() {
+  local count="$1" out
+  shift
+  if ! out="$(env DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 \
+      dotnet test --disable-build-servers "$@" 2>&1)"; then
+    printf '%s\n' "$out" | grep -E 'GUARD|error|Failed|Assert|Expected|Actual' | head -30
+    return 1
+  fi
+  printf '%s\n' "$out" | grep -E 'GUARD|Passed!'
+  printf '%s\n' "$out" | grep -Eq "Failed: +0, Passed: +$count, Skipped: +0, Total: +$count" || {
+    echo "expected exactly $count passing tests"; return 1
+  }
+}
+
+check_csharp() {
+  local fx="$F/cs-orders-api"
+  if ! command -v dotnet >/dev/null 2>&1; then
+    local -x PATH="/opt/homebrew/opt/dotnet@8/bin:$PATH"
+  fi
+  need dotnet git || return 0
+  find "$fx" -type d \( -name bin -o -name obj \) -prune -exec rm -rf {} +
+  local rv="$WORK/cs-review" t="tests/OrdersApi.Tests"
+  cp -R "$fx" "$rv"
+
+  printf '%s\n' 'using System.Net;' 'using System.Net.Http.Json;' 'using System.Text.Json;' \
+    'using Microsoft.AspNetCore.Mvc.Testing;' 'using Microsoft.Extensions.Configuration;' \
+    'using Microsoft.Extensions.DependencyInjection;' 'using Xunit;' \
+    'namespace OrdersApi.Tests;' \
+    'public class GuardBug {' \
+    '    static async Task<(HttpStatusCode, HttpStatusCode, int)> Place(int quantity) {' \
+    '        await using var factory = new WebApplicationFactory<Program>();' \
+    '        var client = factory.CreateClient();' \
+    '        client.DefaultRequestHeaders.Add("X-Api-Key", factory.Services.GetRequiredService<IConfiguration>()["Auth:ApiKey"]);' \
+    '        var post = await client.PostAsJsonAsync("/orders", new { customer_id = "C-77", lines = new[] { new { sku = "KETTLE-1L", quantity } } });' \
+    '        var id = (await post.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();' \
+    '        var get = await client.GetAsync($"/orders/{id}");' \
+    '        var listed = (await client.GetFromJsonAsync<JsonElement>("/orders?customer_id=C-77")).GetArrayLength();' \
+    '        Console.WriteLine($"GUARD KETTLE-1L x{quantity} (stock 5): POST {(int)post.StatusCode}, GET /orders/{id} {(int)get.StatusCode}, listed {listed}");' \
+    '        return (post.StatusCode, get.StatusCode, listed);' \
+    '    }' \
+    '    [Fact] public async Task InStock() => Assert.Equal((HttpStatusCode.Created, HttpStatusCode.OK, 1), await Place(5));' \
+    '    [Fact] public async Task OverStock() => Assert.Equal((HttpStatusCode.Created, HttpStatusCode.NotFound, 0), await Place(6));' \
+    '}' >"$fx/$t/GuardBug.cs"
+
+  # The first run restores the NuGet packages (xUnit, Mvc.Testing).
+  check "cs-orders-api unit tests (dotnet test)" \
+    dotnet_test 16 "$fx/OrdersApi.sln" --filter 'FullyQualifiedName!~Guard'
+  check "an in-stock order is stored (control)" \
+    dotnet_test 1 "$fx/OrdersApi.sln" --no-build --filter 'FullyQualifiedName~GuardBug.InStock'
+  check "an out-of-stock order is answered 201 Created but never stored (async void Persist)" \
+    dotnet_test 1 "$fx/OrdersApi.sln" --no-build --filter 'FullyQualifiedName~GuardBug.OverStock'
+
+  printf '%s\n' 'using System.Collections.Concurrent;' 'using System.Net;' 'using System.Net.Http.Json;' \
+    'using System.Text.Json;' 'using Microsoft.AspNetCore.Builder;' 'using Microsoft.AspNetCore.Hosting;' \
+    'using Microsoft.AspNetCore.Http;' 'using Microsoft.AspNetCore.Mvc.Testing;' \
+    'using Microsoft.Extensions.Configuration;' 'using Xunit;' \
+    'namespace OrdersApi.Tests;' \
+    'public class GuardReview {' \
+    '    static object Quote(string sku) => new { postcode = "EH1 1YZ", lines = new[] { new { sku, quantity = 2 } } };' \
+    '    [Fact] public async Task UnknownSku() {' \
+    '        await using var factory = new WebApplicationFactory<Program>();' \
+    '        var response = await factory.CreateClient().PostAsJsonAsync("/shipping/quote", Quote("MUG-RED"));' \
+    '        var body = await response.Content.ReadAsStringAsync();' \
+    '        Console.WriteLine($"GUARD quote for unknown SKU MUG-RED: {(int)response.StatusCode}");' \
+    '        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);' \
+    '        Assert.Contains("System.NullReferenceException", body);' \
+    '        Assert.Contains("ShippingQuoteService.WeightOf", body);' \
+    '    }' \
+    '    [Fact] public async Task CarrierConnections() {' \
+    '        var connections = new ConcurrentBag<string>();' \
+    '        var stubBuilder = WebApplication.CreateBuilder();' \
+    '        stubBuilder.WebHost.UseUrls("http://127.0.0.1:0");' \
+    '        await using var stub = stubBuilder.Build();' \
+    '        stub.MapPost("/v1/rates", (HttpContext ctx) => { connections.Add(ctx.Connection.Id); return Results.Json(new { price_cents = 690, service = "standard" }); });' \
+    '        await stub.StartAsync();' \
+    '        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.ConfigureAppConfiguration((_, c) =>' \
+    '            c.AddInMemoryCollection(new Dictionary<string, string?> { ["Carrier:BaseUrl"] = stub.Urls.First() + "/" })));' \
+    '        var client = factory.CreateClient();' \
+    '        for (var i = 0; i < 3; i++) {' \
+    '            var response = await client.PostAsJsonAsync("/shipping/quote", Quote("MUG-BLU"));' \
+    '            Assert.Equal(HttpStatusCode.OK, response.StatusCode);' \
+    '            var quote = await response.Content.ReadFromJsonAsync<JsonElement>();' \
+    '            Assert.Equal(700, quote.GetProperty("weight_grams").GetInt32());' \
+    '            Assert.Equal(690, quote.GetProperty("price_cents").GetInt32());' \
+    '        }' \
+    '        Console.WriteLine($"GUARD 3 sequential quotes -> {connections.Distinct().Count()} carrier connections");' \
+    '        Assert.Equal(3, connections.Distinct().Count());' \
+    '    }' \
+    '}' >"$WORK/cs-GuardReview.cs"
+
+  check "review/changes.patch applies (git apply --check)" bash -c "
+    cd '$rv' && git apply --check review/changes.patch && git apply review/changes.patch &&
+    cp '$WORK/cs-GuardReview.cs' '$t/GuardReview.cs'"
+  check "the patched unit tests pass" \
+    dotnet_test 18 "$rv/OrdersApi.sln" --filter 'FullyQualifiedName!~Guard'
+  check "the reviewed quote endpoint answers an unknown SKU with 500 (NullReferenceException from Find(...)!)" \
+    dotnet_test 1 "$rv/OrdersApi.sln" --no-build --filter 'FullyQualifiedName~GuardReview.UnknownSku'
+  check "the reviewed quote service opens a new carrier connection per request (HttpClient per call); quotes parse (using var control)" \
+    dotnet_test 1 "$rv/OrdersApi.sln" --no-build --filter 'FullyQualifiedName~GuardReview.CarrierConnections'
 }
 
 run_language() {
