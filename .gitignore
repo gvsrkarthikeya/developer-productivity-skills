@@ -22,3 +22,13 @@ venv/
 # Temporary files
 *.log
 *.tmp
+
+# Build outputs and dependencies of the language fixtures
+tests/fixtures/**/build/
+tests/fixtures/**/.build/
+tests/fixtures/**/vendor/
+tests/fixtures/**/target/
+tests/fixtures/**/bin/
+tests/fixtures/**/obj/
+tests/fixtures/**/.gradle/
+tests/fixtures/**/node_modules/

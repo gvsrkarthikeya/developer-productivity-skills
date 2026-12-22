@@ -6,7 +6,8 @@ Run from the repository root:  python3 scripts/validate.py
 Checks:
   1. Every skill in skills/ follows the Agent Skills specification.
   2. Every relative link in the Markdown docs resolves.
-  3. Every test-case file is valid and complete.
+  3. Every test-case file is valid and complete (lang-*.json files also need
+     a language, and each case one of the six skills).
   4. Planted fake secrets stay inside tests/, and nothing looks like a real
      secret anywhere.
 Exits with status 1 if any check fails.
@@ -130,6 +131,31 @@ def check_links():
     return count
 
 
+LANG_SKILL_OFFSETS = {
+    "codebase-explainer": 0,
+    "bug-investigator": 1,
+    "code-reviewer": 2,
+    "change-impact-analyzer": 3,
+    "test-case-generator": 4,
+    "api-documentation-generator": 5,
+}
+
+
+def check_lang_case(where, case):
+    """Extra rules for language-compatibility cases (tests/test-cases/lang-*.json)."""
+    skill = case.get("skill")
+    if skill not in LANG_SKILL_OFFSETS:
+        fail(f"{where}: 'skill' must be one of {', '.join(LANG_SKILL_OFFSETS)}")
+    elif isinstance(case.get("id"), int) and case["id"] % 10 != LANG_SKILL_OFFSETS[skill]:
+        fail(f"{where}: id must end in {LANG_SKILL_OFFSETS[skill]} for {skill}")
+    for key in ("name", "fixture"):
+        if not isinstance(case.get(key), str) or not case[key].strip():
+            fail(f"{where}: '{key}' is required")
+    expectations = case.get("expectations")
+    if isinstance(expectations, list) and not 8 <= len(expectations) <= 15:
+        fail(f"{where}: {len(expectations)} expectations (lang cases need 8-15)")
+
+
 def check_test_cases():
     seen = {}
     files = sorted((ROOT / "tests" / "test-cases").glob("*.json"))
@@ -140,6 +166,15 @@ def check_test_cases():
         except json.JSONDecodeError as exc:
             fail(f"{rel(path)}: invalid JSON ({exc})")
             continue
+        is_lang = path.name.startswith("lang-")
+        if is_lang:
+            language = data.get("language")
+            if not isinstance(language, str) or not language.strip():
+                fail(f"{rel(path)}: 'language' is required")
+            elif path.stem != f"lang-{language}":
+                fail(f"{rel(path)}: 'language' is '{language}' but the file name says otherwise")
+            if not isinstance(data.get("note"), str) or not data["note"].strip():
+                fail(f"{rel(path)}: 'note' with the ground truth is required")
         evals = data.get("evals")
         if not isinstance(evals, list) or not evals:
             fail(f"{rel(path)}: 'evals' must be a non-empty list")
@@ -159,6 +194,8 @@ def check_test_cases():
             expectations = case.get("expectations")
             if not isinstance(expectations, list) or not expectations:
                 fail(f"{where}: 'expectations' must be a non-empty list")
+            if is_lang:
+                check_lang_case(where, case)
             fixture = case.get("fixture") or data.get("fixture")
             if fixture:
                 fixture_path = ROOT / fixture.split(" ")[0]
