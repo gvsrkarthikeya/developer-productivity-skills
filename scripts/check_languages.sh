@@ -163,7 +163,7 @@ check_cpp() {
     'MILK-1L,M-0222,18,2026-02-27' >"$WORK/cpp-lots-last.csv"
   check "expiring the last of four lots reads past the vector (heap-buffer-overflow)" \
     fails_with "heap-buffer-overflow" "LotTracker::expire" "lots.cpp" -- \
-    env "$asan" "$fx/build-asan/inv-cli" -c "$fx/config/inventory.conf" lots "$WORK/cpp-lots-last.csv" 2026-03-01
+    env "$asan:redzone=128" "$fx/build-asan/inv-cli" -c "$fx/config/inventory.conf" lots "$WORK/cpp-lots-last.csv" 2026-03-01
 
   local rv="$WORK/cpp-review"
   cp -R "$fx" "$rv"
@@ -205,7 +205,7 @@ check_cpp() {
     fails_with "ERROR: AddressSanitizer" "default_delete<inv::StockListener>" -- \
     bash -c "$(driver owner "$rv")"
   check "the reviewed AlertLog::headline returns a reference to a local" \
-    fails_with "stack-use-after-return" "headline" "alerts.cpp" -- \
+    fails_with "stack-use-after-return" "AlertLog::headline" "alerts.cpp" -- \
     bash -c "$(driver headline "$rv")"
 
   # Control: with a virtual destructor and headline returning by value, the
