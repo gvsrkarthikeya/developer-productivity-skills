@@ -32,3 +32,4 @@ tests/fixtures/cs-orders-api/src/OrdersApi/bin/
 tests/fixtures/cs-orders-api/src/OrdersApi/obj/
 tests/fixtures/cs-orders-api/tests/OrdersApi.Tests/bin/
 tests/fixtures/cs-orders-api/tests/OrdersApi.Tests/obj/
+tests/fixtures/rust-ledger-api/target/

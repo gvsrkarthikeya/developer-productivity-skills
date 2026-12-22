@@ -11,7 +11,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LANGUAGES="c cpp csharp go"
+LANGUAGES="c cpp csharp go rust"
 
 case "${1:-}" in
   "")
@@ -432,6 +432,141 @@ check_go() {
     gocmd "$rv" test -count=1 -v -run GuardCloseDayBadBody ./internal/api
   check "the deferred Close in the bounded station loop writes all three files (control)" \
     gocmd "$rv" test -race -count=1 -v -run GuardCloseDayFiles ./internal/api
+}
+
+# cargocmd <dir> <cargo arguments...>: runs cargo in <dir> with its registry,
+# build outputs and temporary files inside the work dir (the first run of a
+# fresh work dir downloads the crates pinned by Cargo.lock).
+cargocmd() {
+  local dir="$1"
+  shift
+  (cd "$dir" && env CARGO_HOME="$WORK/cargo-home" CARGO_TARGET_DIR="$WORK/cargo-target" \
+    TMPDIR="$WORK/cargo-tmp" CARGO_TERM_COLOR=never cargo "$@")
+}
+
+# cargo_passes <dir> <cargo test arguments...>: the tests must pass, and at
+# least one test must have run (a filter that matches nothing also exits 0).
+cargo_passes() {
+  local dir="$1" out="$WORK/cargo.log"
+  shift
+  if ! cargocmd "$dir" "$@" >"$out" 2>&1; then
+    grep -E 'GUARD|panicked|error|FAILED' "$out" | head -30
+    return 1
+  fi
+  grep -E 'GUARD|test result' "$out" || true
+  grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$out" || { echo "no test ran"; return 1; }
+}
+
+check_rust() {
+  local fx="$F/rust-ledger-api"
+  need cargo git || return 0
+  mkdir -p "$WORK/cargo-tmp"
+  # Stale local build outputs are never used; cargo builds into the work dir.
+  rm -rf "$fx/target"
+  local rv="$WORK/rust-review"
+  cp -R "$fx" "$rv"
+
+  check "rust-ledger-api unit tests (cargo test --locked)" cargo_passes "$fx" test --locked
+
+  mkdir -p "$fx/tests"
+  printf '%s\n' 'use axum::body::Body;' 'use axum::http::Request;' 'use http_body_util::BodyExt;' \
+    'use ledger_api::api::{router, AppState};' 'use ledger_api::config::Config;' \
+    'use ledger_api::ledger::Ledger;' 'use tower::ServiceExt;' \
+    '#[tokio::test]' \
+    'async fn guard_overdraw() {' \
+    '    let config = Config::from_json(r#"{"api_key": "k", "min_balance_cents": 500, "max_withdrawal_cents": 25000}"#).unwrap();' \
+    '    let app = router(AppState::new(Ledger::new(500), config));' \
+    '    let steps = [' \
+    '        ("/accounts", r#"{"owner": "Ada"}"#),' \
+    '        ("/accounts/ACC-0001/deposits", r#"{"amount": "100.00"}"#),' \
+    '        ("/accounts/ACC-0001/withdrawals", r#"{"amount": "99.00"}"#),' \
+    '        ("/accounts/ACC-0001/withdrawals", r#"{"amount": "150.00"}"#),' \
+    '    ];' \
+    '    let mut out = Vec::new();' \
+    '    for (uri, body) in steps {' \
+    '        let req = Request::post(uri).header("x-api-key", "k").header("content-type", "application/json");' \
+    '        let res = app.clone().oneshot(req.body(Body::from(body)).unwrap()).await.unwrap();' \
+    '        let status = res.status().as_u16();' \
+    '        let bytes = res.into_body().collect().await.unwrap().to_bytes();' \
+    '        out.push(format!("{uri} {body} -> {status} {}", String::from_utf8_lossy(&bytes)));' \
+    '    }' \
+    '    println!("GUARD {}", out.join("\nGUARD "));' \
+    '    assert!(out[2].contains("-> 409") && out[3].contains("-> 200") && out[3].contains(r#""balance":"42949622.96""#),' \
+    '        "a withdrawal larger than the balance is no longer accepted with a wrapped balance");' \
+    '}' >"$fx/tests/guard_bug.rs"
+  check "release build: withdrawing 150.00 from 100.00 is accepted and the u32 balance wraps to 42949622.96" \
+    cargo_passes "$fx" test --locked --release --test guard_bug -- --nocapture
+  check "debug build: the same withdrawal panics (attempt to subtract with overflow in src/ledger.rs)" \
+    fails_with "attempt to subtract with overflow" "src/ledger.rs" -- \
+    cargocmd "$fx" test --locked --test guard_bug
+
+  rm -rf "$rv/target"
+  check "review/changes.patch applies and its tests pass (cargo test --locked)" bash -c "
+    $(declare -f cargocmd cargo_passes); WORK='$WORK'
+    cd '$rv' && git apply --check review/changes.patch && git apply review/changes.patch &&
+    cargo_passes '$rv' test --locked"
+
+  mkdir -p "$rv/tests"
+  printf '%s\n' 'use axum::body::Body;' 'use axum::http::Request;' 'use http_body_util::BodyExt;' \
+    'use ledger_api::api::{router, AppState};' 'use ledger_api::config::Config;' \
+    'use ledger_api::ledger::Ledger;' 'use ledger_api::snapshot::SnapshotSettings;' \
+    'use std::time::Duration;' 'use tower::ServiceExt;' \
+    'async fn entries(uri: &str) -> String {' \
+    '    let config = Config::from_json(r#"{"api_key": "k"}"#).unwrap();' \
+    '    let mut ledger = Ledger::new(0);' \
+    '    let id = ledger.open("Ada").id;' \
+    '    ledger.deposit(&id, 1_000).unwrap();' \
+    '    ledger.deposit(&id, 2_000).unwrap();' \
+    '    let app = router(AppState::new(ledger, config));' \
+    '    let req = Request::get(uri).header("x-api-key", "k").body(Body::empty()).unwrap();' \
+    '    let res = app.oneshot(req).await.unwrap();' \
+    '    let status = res.status().as_u16();' \
+    '    let bytes = res.into_body().collect().await.unwrap().to_bytes();' \
+    '    format!("{status} {}", String::from_utf8_lossy(&bytes))' \
+    '}' \
+    '#[tokio::test]' \
+    'async fn guard_entries_limit_word() {' \
+    '    let out = entries("/accounts/ACC-0001/entries?limit=ten").await;' \
+    '    println!("GUARD ?limit=ten -> {out}");' \
+    '}' \
+    '#[tokio::test]' \
+    'async fn guard_entries_limit_number() {' \
+    '    let out = entries("/accounts/ACC-0001/entries?limit=1").await;' \
+    '    println!("GUARD ?limit=1 -> {out}");' \
+    '    assert!(out.starts_with("200 [{") && out.matches("\"seq\"").count() == 1, "{out}");' \
+    '}' \
+    '#[test]' \
+    'fn guard_snapshot_settings() {' \
+    '    std::env::set_var("LEDGER_SNAPSHOT_DIR", "snapshots");' \
+    '    std::env::set_var("LEDGER_SNAPSHOT_SECS", "15");' \
+    '    let every = SnapshotSettings::from_env().map(|s| s.every);' \
+    '    std::env::set_var("LEDGER_SNAPSHOT_SECS", "15s");' \
+    '    let bad = std::panic::catch_unwind(SnapshotSettings::from_env).is_err();' \
+    '    std::env::remove_var("LEDGER_SNAPSHOT_DIR");' \
+    '    let off = SnapshotSettings::from_env().is_none();' \
+    '    println!("GUARD LEDGER_SNAPSHOT_SECS=15 -> {every:?}; 15s stops startup: {bad}; no dir -> off: {off}");' \
+    '    assert!(every == Some(Duration::from_secs(15)) && bad && off);' \
+    '}' >"$rv/tests/guard_review.rs"
+
+  check "the reviewed GET /accounts/{id}/entries?limit=ten panics on .unwrap() of the parse in src/api.rs" \
+    fails_with 'ParseIntError { kind: InvalidDigit }' "src/api.rs" -- \
+    cargocmd "$rv" test --locked --test guard_review guard_entries_limit_word
+  check "the reviewed entries endpoint returns one entry for ?limit=1 (control)" \
+    cargo_passes "$rv" test --locked --test guard_review guard_entries_limit_number -- --nocapture
+  check "the expect on LEDGER_SNAPSHOT_SECS only runs at startup and reads valid settings (control)" \
+    cargo_passes "$rv" test --locked --test guard_review guard_snapshot_settings -- --nocapture
+  if need cargo-clippy; then
+    check "clippy finds no MutexGuard held across an await in the fixture (control)" \
+      cargocmd "$fx" clippy --locked -- -D clippy::await_holding_lock
+    check "the reviewed snapshot::write holds the std Mutex guard across .await (clippy await_holding_lock)" \
+      fails_with 'this `MutexGuard` is held across an await point' "src/snapshot.rs" -- \
+      cargocmd "$rv" clippy --locked -- -D clippy::await_holding_lock
+  fi
+  # main can only run the snapshot loop inline: the guard makes its future !Send.
+  sed -i.orig 's/_ = snapshot::run(ledger, settings)/_ = tokio::spawn(snapshot::run(ledger, settings))/' "$rv/src/main.rs"
+  check "the reviewed snapshot::run cannot be passed to tokio::spawn (MutexGuard is not Send)" \
+    fails_with "tokio::spawn(snapshot::run" "cannot be sent between threads safely" "std::sync::MutexGuard" -- \
+    cargocmd "$rv" build --locked --bin ledgerd
 }
 
 run_language() {
