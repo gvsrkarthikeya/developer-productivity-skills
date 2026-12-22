@@ -12,6 +12,19 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LANGUAGES="c"
+
+case "${1:-}" in
+  "")
+    echo "usage: bash scripts/check_languages.sh <language>|all (languages: $LANGUAGES)" >&2
+    exit 2 ;;
+  all) ;;
+  *)
+    if ! printf '%s\n' $LANGUAGES | grep -qx -- "$1"; then
+      echo "unknown language '$1' (languages: $LANGUAGES)" >&2
+      exit 2
+    fi ;;
+esac
+
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 cp -R "${FIXTURES:-$ROOT/tests/fixtures}" "$WORK/fixtures"
@@ -74,20 +87,22 @@ fails_with() {
 check_c() {
   local cc="${CC:-cc}" fx="$F/c-inventory"
   local san="-std=c11 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer"
-  need "$cc" make || return 0
-  export ASAN_OPTIONS="detect_leaks=0"
+  local asan="ASAN_OPTIONS=detect_leaks=0"
+  need "$cc" make git || return 0
+  # Stale local build outputs would let make skip the build; start from source.
+  rm -rf "$fx/build" "$fx/build-asan"
 
   check "c-inventory unit tests (make test)" make -s -C "$fx" CC="$cc" test
   check "c-inventory unit tests under ASan and UBSan" \
-    make -s -C "$fx" CC="$cc" BUILD=build-asan CFLAGS="$san" LDFLAGS="-fsanitize=address,undefined" all test
+    env "$asan" make -s -C "$fx" CC="$cc" BUILD=build-asan CFLAGS="$san" LDFLAGS="-fsanitize=address,undefined" all test
 
   printf 'sku,name,qty,price_cents\nEL-CABLE-2M,Power cable 2 m,4,725\n' >"$WORK/c-sku11.csv"
   printf 'sku,name,qty,price_cents\nEL-CABLE-10M,Power cable 10 m,6,1450\n' >"$WORK/c-sku12.csv"
   check "an 11-character SKU imports cleanly under ASan (control)" \
-    "$fx/build-asan/inv-cli" -c "$fx/config/inventory.conf" report "$WORK/c-sku11.csv"
+    env "$asan" "$fx/build-asan/inv-cli" -c "$fx/config/inventory.conf" report "$WORK/c-sku11.csv"
   check "a 12-character SKU overflows the stack buffer in csv_import.c" \
     fails_with "stack-buffer-overflow" "csv_import.c" -- \
-    "$fx/build-asan/inv-cli" -c "$fx/config/inventory.conf" report "$WORK/c-sku12.csv"
+    env "$asan" "$fx/build-asan/inv-cli" -c "$fx/config/inventory.conf" report "$WORK/c-sku12.csv"
 
   local rv="$WORK/c-review"
   cp -R "$fx" "$rv"
@@ -113,12 +128,12 @@ check_c() {
   check "the reviewed inv_remove reads the item after free (heap-use-after-free)" \
     fails_with "heap-use-after-free" "inv_remove" -- \
     bash -c "$cc $san -I'$rv/include' -o '$WORK/c-remove' '$WORK/c-remove.c' '$rv/src/inventory.c' &&
-      '$WORK/c-remove'"
+      $asan '$WORK/c-remove'"
   check "the reviewed inv_remove writes through an unchecked malloc result" \
-    fails_with "inventory.c" "inv_remove" -- \
+    fails_with "AddressSanitizer: SEGV" "null pointer" "inv_remove" -- \
     bash -c "$cc $san -Dmalloc=fail_malloc -I'$rv/include' -c '$rv/src/inventory.c' -o '$WORK/c-inv-nomem.o' &&
       $cc $san -I'$rv/include' -o '$WORK/c-nomem' '$WORK/c-nomem.c' '$WORK/c-inv-nomem.o' &&
-      '$WORK/c-nomem'"
+      $asan '$WORK/c-nomem'"
 }
 
 run_language() {
@@ -128,19 +143,11 @@ run_language() {
   echo
 }
 
-case "${1:-}" in
-  all)
-    for lang in $LANGUAGES; do run_language "$lang"; done ;;
-  "")
-    echo "usage: bash scripts/check_languages.sh <language>|all (languages: $LANGUAGES)" >&2
-    exit 2 ;;
-  *)
-    if ! printf '%s\n' $LANGUAGES | grep -qx -- "$1"; then
-      echo "unknown language '$1' (languages: $LANGUAGES)" >&2
-      exit 2
-    fi
-    run_language "$1" ;;
-esac
+if [ "$1" = all ]; then
+  for lang in $LANGUAGES; do run_language "$lang"; done
+else
+  run_language "$1"
+fi
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures check(s) failed."

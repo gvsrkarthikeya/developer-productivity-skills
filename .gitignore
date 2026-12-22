@@ -23,12 +23,6 @@ venv/
 *.log
 *.tmp
 
-# Build outputs and dependencies of the language fixtures
-tests/fixtures/**/build/
-tests/fixtures/**/.build/
-tests/fixtures/**/vendor/
-tests/fixtures/**/target/
-tests/fixtures/**/bin/
-tests/fixtures/**/obj/
-tests/fixtures/**/.gradle/
-tests/fixtures/**/node_modules/
+# Build outputs of the language fixtures (each fixture lists its own)
+tests/fixtures/c-inventory/build/
+tests/fixtures/c-inventory/build-asan/
