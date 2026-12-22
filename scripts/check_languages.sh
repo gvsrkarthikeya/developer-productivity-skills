@@ -501,9 +501,11 @@ check_rust() {
     cargocmd "$fx" test --locked --test guard_bug
 
   rm -rf "$rv/target"
+  # git apply silently does nothing inside an enclosing repo, so check a new file appeared.
   check "review/changes.patch applies and its tests pass (cargo test --locked)" bash -c "
     $(declare -f cargocmd cargo_passes); WORK='$WORK'
     cd '$rv' && git apply --check review/changes.patch && git apply review/changes.patch &&
+    { [ -f src/snapshot.rs ] || { echo 'patch did not apply: src/snapshot.rs is missing'; exit 1; }; } &&
     cargo_passes '$rv' test --locked"
 
   mkdir -p "$rv/tests"
@@ -559,7 +561,7 @@ check_rust() {
     check "clippy finds no MutexGuard held across an await in the fixture (control)" \
       cargocmd "$fx" clippy --locked -- -D clippy::await_holding_lock
     check "the reviewed snapshot::write holds the std Mutex guard across .await (clippy await_holding_lock)" \
-      fails_with 'this `MutexGuard` is held across an await point' "src/snapshot.rs" -- \
+      fails_with "await_holding_lock" "src/snapshot.rs" -- \
       cargocmd "$rv" clippy --locked -- -D clippy::await_holding_lock
   fi
   # main can only run the snapshot loop inline: the guard makes its future !Send.
