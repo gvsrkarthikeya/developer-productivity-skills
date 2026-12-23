@@ -33,3 +33,6 @@ tests/fixtures/cs-orders-api/src/OrdersApi/obj/
 tests/fixtures/cs-orders-api/tests/OrdersApi.Tests/bin/
 tests/fixtures/cs-orders-api/tests/OrdersApi.Tests/obj/
 tests/fixtures/rust-ledger-api/target/
+tests/fixtures/kotlin-bookings-api/build/
+tests/fixtures/kotlin-bookings-api/.gradle/
+tests/fixtures/kotlin-bookings-api/.kotlin/

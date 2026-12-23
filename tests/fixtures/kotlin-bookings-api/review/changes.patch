@@ -1,0 +1,178 @@
+diff --git a/src/main/kotlin/bookings/Reminders.kt b/src/main/kotlin/bookings/Reminders.kt
+new file mode 100644
+index 0000000..de89e75
+--- /dev/null
++++ b/src/main/kotlin/bookings/Reminders.kt
+@@ -0,0 +1,61 @@
++package bookings
++
++import java.time.Clock
++import java.time.LocalDateTime
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.coroutineScope
++import kotlinx.coroutines.launch
++import kotlinx.serialization.Serializable
++import org.slf4j.Logger
++
++fun interface ReminderGateway {
++    suspend fun send(to: String, text: String): Boolean
++}
++
++class LogGateway(private val log: Logger) : ReminderGateway {
++    override suspend fun send(to: String, text: String): Boolean {
++        log.info("reminder for {}: {}", to, text)
++        return true
++    }
++}
++
++@Serializable
++data class ReminderRun(val due: Int, val sent: Int)
++
++class ReminderService(
++    private val bookings: BookingService,
++    private val gateway: ReminderGateway,
++    private val clock: Clock = Clock.systemDefaultZone(),
++) {
++    private lateinit var template: String
++    private val reminded = mutableListOf<Long>()
++
++    init {
++        template = javaClass.getResource("/reminder.txt")?.readText()?.trim()
++            ?: "Reminder: %1\$s, you booked %2\$s from %3\$s to %4\$s."
++    }
++
++    suspend fun sendDue(now: LocalDateTime = LocalDateTime.now(clock)): ReminderRun {
++        val until = now.plusHours(24)
++        val due = bookings.all().filter { it.slot.start > now && it.slot.start <= until && it.id !in reminded }
++        val sent = mutableListOf<Long>()
++        coroutineScope {
++            for (booking in due) {
++                launch(Dispatchers.Default) {
++                    if (gateway.send(booking.organizer, message(booking))) {
++                        reminded += booking.id
++                        sent += booking.id
++                    }
++                }
++            }
++        }
++        return ReminderRun(due = due.size, sent = sent.size)
++    }
++
++    fun message(booking: Booking): String = template.format(
++        booking.organizer,
++        booking.roomName,
++        TimeSlots.format(booking.slot.start),
++        TimeSlots.format(booking.slot.end),
++    )
++}
+diff --git a/src/main/kotlin/bookings/Routes.kt b/src/main/kotlin/bookings/Routes.kt
+index 6d7c93c..24eff7a 100644
+--- a/src/main/kotlin/bookings/Routes.kt
++++ b/src/main/kotlin/bookings/Routes.kt
+@@ -19,6 +19,7 @@ import io.ktor.server.routing.get
+ import io.ktor.server.routing.post
+ import io.ktor.server.routing.route
+ import io.ktor.server.routing.routing
++import java.time.LocalDate
+ import kotlinx.serialization.json.Json
+ 
+ val ApiJson = Json {
+@@ -32,6 +33,8 @@ fun Application.bookingsModule(
+     directory: RoomDirectory = RoomDirectory.standard(),
+     service: BookingService = BookingService(directory, settings),
+ ) {
++    val reminders = ReminderService(service, LogGateway(log))
++
+     install(ContentNegotiation) {
+         json(ApiJson)
+     }
+@@ -60,6 +63,21 @@ fun Application.bookingsModule(
+             call.respond(room.toView())
+         }
+ 
++        get("/rooms/{code}/bookings") {
++            if (!call.authorized(settings)) return@get
++            val room = directory.find(call.parameters["code"].orEmpty())
++                ?: return@get call.respond(HttpStatusCode.NotFound, ErrorBody("room not found"))
++            val date = call.request.queryParameters["date"]!!.let { runCatching { LocalDate.parse(it) }.getOrNull() }
++                ?: return@get call.respond(HttpStatusCode.BadRequest, ErrorBody("invalid date", "date must look like 2026-03-02"))
++            val day = service.all().filter { it.roomCode == room.code && it.slot.start.toLocalDate() == date }
++            call.respond(day.map { it.toView() })
++        }
++
++        post("/reminders/run") {
++            if (!call.authorized(settings)) return@post
++            call.respond(reminders.sendDue())
++        }
++
+         route("/bookings") {
+             post {
+                 if (!call.authorized(settings)) return@post
+diff --git a/src/main/resources/reminder.txt b/src/main/resources/reminder.txt
+new file mode 100644
+index 0000000..3cb6a8d
+--- /dev/null
++++ b/src/main/resources/reminder.txt
+@@ -0,0 +1 @@
++Hello %1$s, this is a reminder that you booked %2$s from %3$s to %4$s.
+diff --git a/src/test/kotlin/bookings/RemindersTest.kt b/src/test/kotlin/bookings/RemindersTest.kt
+new file mode 100644
+index 0000000..d34a1a2
+--- /dev/null
++++ b/src/test/kotlin/bookings/RemindersTest.kt
+@@ -0,0 +1,32 @@
++package bookings
++
++import bookings.directory.RoomDirectory
++import java.time.LocalDateTime
++import kotlinx.coroutines.runBlocking
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
++
++class RemindersTest {
++    private val service = BookingService(RoomDirectory.standard(), Settings(apiKey = "k"))
++
++    private fun book(room: String, start: String) {
++        service.book(NewBooking(roomCode = room, start = start, organizer = "Grace"))
++    }
++
++    @Test
++    fun remindsOnceForBookingsInTheNextDay() = runBlocking {
++        book("OAK-2", "2026-03-02T09:00")
++        book("ELM-1", "2026-03-02T15:30")
++        book("OAK-2", "2026-03-05T09:00")
++        val messages = mutableListOf<String>()
++        val reminders = ReminderService(service, { _, text -> synchronized(messages) { messages += text }; true })
++
++        val now = LocalDateTime.parse("2026-03-01T18:00")
++        assertEquals(ReminderRun(due = 2, sent = 2), reminders.sendDue(now))
++        assertEquals(ReminderRun(due = 0, sent = 0), reminders.sendDue(now))
++        assertTrue(
++            "Hello Grace, this is a reminder that you booked Oak Large from 2026-03-02T09:00 to 2026-03-02T10:00." in messages,
++        )
++    }
++}
+diff --git a/src/test/kotlin/bookings/RoutesTest.kt b/src/test/kotlin/bookings/RoutesTest.kt
+index 55bdd90..43b6207 100644
+--- a/src/test/kotlin/bookings/RoutesTest.kt
++++ b/src/test/kotlin/bookings/RoutesTest.kt
+@@ -80,6 +80,18 @@ class RoutesTest {
+         assertEquals("""{"error":"malformed JSON body"}""", broken.bodyAsText())
+     }
+ 
++    @Test
++    fun listsTheBookingsOfARoomForADay() = withApp {
++        book("""{"room": "PINE-3", "start": "2026-03-04T13:00", "minutes": 120, "organizer": "Ada", "attendees": 20}""")
++        book("""{"room": "PINE-3", "start": "2026-03-05T13:00", "organizer": "Lin"}""")
++        val day = client.get("/rooms/PINE-3/bookings?date=2026-03-04") { header("X-Api-Key", "test-key") }
++        assertEquals(HttpStatusCode.OK, day.status)
++        assertEquals(1, Regex("\"id\"").findAll(day.bodyAsText()).count())
++        val bad = client.get("/rooms/PINE-3/bookings?date=04.03.2026") { header("X-Api-Key", "test-key") }
++        assertEquals(HttpStatusCode.BadRequest, bad.status)
++        assertEquals("""{"error":"invalid date","detail":"date must look like 2026-03-02"}""", bad.bodyAsText())
++    }
++
+     @Test
+     fun checksTheApiKey() = withApp {
+         val denied = book("""{"room": "OAK-2", "start": "2026-03-02T09:00", "organizer": "Ada"}""", key = "wrong")

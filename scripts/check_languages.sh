@@ -11,7 +11,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LANGUAGES="c cpp csharp go rust"
+LANGUAGES="c cpp csharp go rust kotlin"
 
 case "${1:-}" in
   "")
@@ -569,6 +569,158 @@ check_rust() {
   check "the reviewed snapshot::run cannot be passed to tokio::spawn (MutexGuard is not Send)" \
     fails_with "tokio::spawn(snapshot::run" "cannot be sent between threads safely" "std::sync::MutexGuard" -- \
     cargocmd "$rv" build --locked --bin ledgerd
+}
+
+# gradlecmd <dir> <gradle arguments...>: runs the installed gradle in <dir>
+# with its caches and temporary files inside the work dir. The first run in a
+# work dir resolves the dependencies online; later runs reuse them offline.
+gradlecmd() {
+  local dir="$1" offline=""
+  shift
+  [ -f "$WORK/gradle-home/resolved" ] && offline="--offline"
+  mkdir -p "$WORK/gradle-tmp"
+  (cd "$dir" && env GRADLE_USER_HOME="$WORK/gradle-home" TMPDIR="$WORK/gradle-tmp" \
+    gradle --no-daemon --console=plain $offline "$@") &&
+    touch "$WORK/gradle-home/resolved"
+}
+
+# gradle_passes <dir> <pattern>... -- <gradle arguments...>: the build must
+# pass, at least one test must have passed, and the output must contain every
+# pattern.
+gradle_passes() {
+  local dir="$1" out="$WORK/gradle.log" pattern patterns=()
+  shift
+  while [ "$1" != "--" ]; do
+    patterns+=("$1")
+    shift
+  done
+  shift
+  if ! gradlecmd "$dir" "$@" >"$out" 2>&1; then
+    grep -E 'GUARD|FAILED|Exception|Error|e: |What went wrong' "$out" | head -30
+    tail -5 "$out"
+    return 1
+  fi
+  grep -E 'GUARD|PASSED' "$out" || true
+  grep -q ' PASSED$' "$out" || { echo "no test ran"; return 1; }
+  for pattern in ${patterns[@]+"${patterns[@]}"}; do
+    grep -qF -- "$pattern" "$out" || { echo "output lacks '$pattern'"; return 1; }
+  done
+}
+
+check_kotlin() {
+  local fx="$F/kotlin-bookings-api"
+  need gradle java git || return 0
+  # Stale local build outputs are never used; every build starts from source.
+  rm -rf "$fx/build" "$fx/.gradle" "$fx/.kotlin"
+  local rv="$WORK/kotlin-review"
+  cp -R "$fx" "$rv"
+
+  check "kotlin-bookings-api unit tests (gradle test)" gradle_passes "$fx" -- test
+
+  # The guard tests print their findings, so show the test output.
+  printf '%s\n' 'tasks.test { testLogging { showStandardStreams = true } }' >>"$fx/build.gradle.kts"
+  printf '%s\n' 'package bookings' \
+    'import bookings.directory.RoomDirectory' 'import io.ktor.client.request.*' \
+    'import io.ktor.client.statement.bodyAsText' 'import io.ktor.http.ContentType' 'import io.ktor.http.contentType' \
+    'import io.ktor.server.testing.testApplication' 'import kotlin.test.*' \
+    'class GuardBug {' \
+    '    @Test' \
+    '    fun guardUnknownRoom() {' \
+    '        val settings = Settings(apiKey = "k")' \
+    '        val out = mutableListOf<String>()' \
+    '        testApplication {' \
+    '            application { bookingsModule(settings) }' \
+    '            out += "GET /rooms/OAK-3 -> " + client.get("/rooms/OAK-3").let { "${it.status.value} ${it.bodyAsText()}" }' \
+    '            for (room in listOf("OAK-2", "OAK-3")) {' \
+    '                val res = client.post("/bookings") {' \
+    '                    header("X-Api-Key", "k")' \
+    '                    contentType(ContentType.Application.Json)' \
+    '                    setBody("""{"room": "$room", "start": "2026-03-02T09:00", "organizer": "Ada"}""")' \
+    '                }' \
+    '                out += "POST /bookings room $room -> ${res.status.value} ${res.bodyAsText()}"' \
+    '            }' \
+    '        }' \
+    '        val service = BookingService(RoomDirectory.standard(), settings)' \
+    '        val e = assertFailsWith<NullPointerException> {' \
+    '            service.book(NewBooking(roomCode = "OAK-3", start = "2026-03-02T09:00", organizer = "Ada"))' \
+    '        }' \
+    '        out += "BookingService.book(OAK-3) throws $e at ${e.stackTrace.first { it.className.startsWith("bookings.") }}"' \
+    '        println("GUARD " + out.joinToString("\nGUARD "))' \
+    '        assertEquals("404 {\"error\":\"room not found\"}", out[0].substringAfter("-> "))' \
+    '        assertTrue(out[1].contains("-> 201"), out[1])' \
+    '        assertEquals("500 {\"error\":\"internal error\"}", out[2].substringAfter("-> "))' \
+    '    }' \
+    '}' >"$fx/src/test/kotlin/bookings/GuardBug.kt"
+  check "booking unknown room OAK-3 answers 500: the platform-type null from RoomDirectory.find hits room.capacity in BookingService.kt" \
+    gradle_passes "$fx" 'Cannot invoke "bookings.directory.Room.getCapacity()" because "room" is null' \
+    'BookingService.kt' -- test --tests bookings.GuardBug
+
+  # git apply silently does nothing inside an enclosing repo, so check a new file appeared.
+  check "review/changes.patch applies and its tests pass (gradle test)" bash -c "
+    $(declare -f gradlecmd gradle_passes); WORK='$WORK'
+    cd '$rv' && git apply --check review/changes.patch && git apply review/changes.patch &&
+    { [ -f src/main/kotlin/bookings/Reminders.kt ] || { echo 'patch did not apply: Reminders.kt is missing'; exit 1; }; } &&
+    gradle_passes '$rv' RemindersTest -- test"
+
+  printf '%s\n' 'tasks.test { testLogging { showStandardStreams = true } }' >>"$rv/build.gradle.kts"
+  printf '%s\n' 'package bookings' \
+    'import bookings.directory.Room' 'import bookings.directory.RoomDirectory' \
+    'import io.ktor.client.request.*' 'import io.ktor.client.statement.bodyAsText' \
+    'import io.ktor.server.testing.testApplication' 'import java.time.LocalDateTime' \
+    'import kotlinx.coroutines.runBlocking' 'import kotlin.test.*' \
+    'class GuardReview {' \
+    '    private val settings = Settings(apiKey = "k")' \
+    '    @Test' \
+    '    fun guardDayViewWithoutDate() = testApplication {' \
+    '        application { bookingsModule(settings) }' \
+    '        val out = listOf("?date=2026-03-04", "").map { query ->' \
+    '            val res = client.get("/rooms/PINE-3/bookings$query") { header("X-Api-Key", "k") }' \
+    '            "${res.status.value} ${res.bodyAsText()}".also { println("GUARD GET /rooms/PINE-3/bookings$query -> $it") }' \
+    '        }' \
+    '        assertEquals(listOf("200 []", "500 {\"error\":\"internal error\"}"), out)' \
+    '    }' \
+    '    @Test' \
+    '    fun guardRemindersFromManyCoroutines() = runBlocking {' \
+    '        val rooms = (1..100).map { Room("R-$it", "Room $it", 8, false) }' \
+    '        var anomaly: String? = null' \
+    '        var rounds = 0' \
+    '        while (anomaly == null && rounds < 30) {' \
+    '            rounds++' \
+    '            val service = BookingService(RoomDirectory(rooms), settings)' \
+    '            for (room in rooms) for (slot in 0 until 40) {' \
+    '                val start = LocalDateTime.parse("2026-03-02T08:00").plusMinutes(15L * slot)' \
+    '                service.book(NewBooking(roomCode = room.code, start = start.toString(), durationMinutes = 15, organizer = "Ada"))' \
+    '            }' \
+    '            val reminders = ReminderService(service, { _, _ -> true })' \
+    '            val now = LocalDateTime.parse("2026-03-02T07:00")' \
+    '            anomaly = try {' \
+    '                val first = reminders.sendDue(now)' \
+    '                val second = reminders.sendDue(now)' \
+    '                if (first.sent != first.due || second.due != 0) "first run $first, second run $second" else null' \
+    '            } catch (e: Throwable) {' \
+    '                "sendDue threw $e"' \
+    '            }' \
+    '        }' \
+    '        println("GUARD 4000 reminders due, round $rounds: ${anomaly ?: "every reminder counted once"}")' \
+    '        assertNotNull(anomaly, "30 rounds kept every reminder")' \
+    '        Unit' \
+    '    }' \
+    '    @Test' \
+    '    fun guardTemplateReadyAfterConstruction() {' \
+    '        val service = BookingService(RoomDirectory.standard(), settings)' \
+    '        val booking = (service.book(NewBooking(roomCode = "ELM-1", start = "2026-03-02T09:00", organizer = "Ada")) as BookingResult.Created).booking' \
+    '        val text = ReminderService(service, { _, _ -> true }).message(booking)' \
+    '        println("GUARD message right after construction -> $text")' \
+    '        assertEquals("Hello Ada, this is a reminder that you booked Elm from 2026-03-02T09:00 to 2026-03-02T10:00.", text)' \
+    '    }' \
+    '}' >"$rv/src/test/kotlin/bookings/GuardReview.kt"
+
+  check "the reviewed GET /rooms/{code}/bookings without ?date= answers 500 (!! on the query parameter in Routes.kt)" \
+    gradle_passes "$rv" "java.lang.NullPointerException" "Routes.kt:70" -- test --tests 'bookings.GuardReview.guardDayViewWithoutDate'
+  check "the reviewed ReminderService loses updates to its shared mutableListOf from coroutines on Dispatchers.Default" \
+    gradle_passes "$rv" "GUARD 4000 reminders due" -- test --tests 'bookings.GuardReview.guardRemindersFromManyCoroutines'
+  check "the lateinit reminder template is set in init and ready right after construction (control)" \
+    gradle_passes "$rv" -- test --tests 'bookings.GuardReview.guardTemplateReadyAfterConstruction'
 }
 
 run_language() {
