@@ -36,3 +36,4 @@ tests/fixtures/rust-ledger-api/target/
 tests/fixtures/kotlin-bookings-api/build/
 tests/fixtures/kotlin-bookings-api/.gradle/
 tests/fixtures/kotlin-bookings-api/.kotlin/
+tests/fixtures/php-tickets-api/vendor/

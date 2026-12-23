@@ -11,7 +11,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LANGUAGES="c cpp csharp go rust kotlin"
+LANGUAGES="c cpp csharp go rust kotlin php"
 
 case "${1:-}" in
   "")
@@ -724,6 +724,115 @@ check_kotlin() {
     gradle_passes "$rv" "GUARD 4000 reminders due" -- test --tests 'bookings.GuardReview.guardRemindersFromManyCoroutines'
   check "the lateinit reminder template is set in init and ready right after construction (control)" \
     gradle_passes "$rv" -- test --tests 'bookings.GuardReview.guardTemplateReadyAfterConstruction'
+}
+
+# composercmd <dir> <composer arguments...>: runs composer in <dir> with its
+# home, cache and temporary files inside the work dir.
+composercmd() {
+  local dir="$1"
+  shift
+  mkdir -p "$WORK/composer-tmp"
+  (cd "$dir" && env COMPOSER_HOME="$WORK/composer-home" COMPOSER_CACHE_DIR="$WORK/composer-cache" \
+    TMPDIR="$WORK/composer-tmp" composer --no-interaction "$@")
+}
+
+# phpunit_passes <dir>: the PHPUnit tests in <dir> must pass, and at least one must run.
+phpunit_passes() {
+  local dir="$1" out="$WORK/phpunit.log"
+  if ! (cd "$dir" && php vendor/bin/phpunit) >"$out" 2>&1; then
+    tail -30 "$out"
+    return 1
+  fi
+  grep -E '^(OK|Tests:)' "$out" || true
+  grep -Eq '^OK( \([1-9][0-9]* tests?|, but)' "$out" || { echo "no test ran"; tail -10 "$out"; return 1; }
+}
+
+check_php() {
+  local fx="$F/php-tickets-api"
+  need php composer git || return 0
+  # Stale local dependencies are never used; composer installs from composer.lock.
+  rm -rf "$fx/vendor" "$fx/.phpunit.cache"
+  check "php-tickets-api dependencies (composer install from composer.lock)" \
+    composercmd "$fx" install --no-progress
+  [ -f "$fx/vendor/autoload.php" ] || return 0
+  local rv="$WORK/php-review"
+  cp -R "$fx" "$rv"
+
+  check "php-tickets-api unit tests (phpunit)" phpunit_passes "$fx"
+
+  # A backtick in a test string stands for a single quote.
+  printf '%s\n' '<?php' 'declare(strict_types=1);' \
+    'require $argv[1] . "/vendor/autoload.php";' \
+    'use Slim\Psr7\Factory\ServerRequestFactory;' 'use Tickets\Api;' 'use Tickets\Config;' 'use Tickets\Database;' \
+    '$app = Api::create(new Config("guard-key-0123456789", ":memory:", "https://help.example.test"), Database::connect(":memory:"));' \
+    '$call = function (string $method, string $uri, ?string $body = null) use ($app): array {' \
+    '    $request = (new ServerRequestFactory())->createServerRequest($method, $uri)->withHeader("X-Api-Key", "guard-key-0123456789");' \
+    '    parse_str((string) parse_url($uri, PHP_URL_QUERY), $query);' \
+    '    $request = $request->withQueryParams($query);' \
+    '    if ($body !== null) {' \
+    '        $request->getBody()->write($body);' \
+    '    }' \
+    '    $response = $app->handle($request);' \
+    '    $text = (string) $response->getBody();' \
+    '    echo "GUARD $method $uri -> ", $response->getStatusCode(), " ", substr((string) preg_replace("/\s+/", " ", $text), 0, 200), "\n";' \
+    '    return [$response->getStatusCode(), $text];' \
+    '};' \
+    '$ids = fn (string $text): string => preg_match_all("/\"id\":(\d+)/", $text, $m) ? implode(",", $m[1]) : "";' \
+    '$q = fn (string $text): string => rawurlencode(strtr($text, "`", chr(39)));' \
+    '$fail = function (string $why): never {' \
+    '    echo "GUARD FAILED: $why\n";' \
+    '    exit(1);' \
+    '};' \
+    'foreach ([["Payroll export fails", "ada"], ["Printer offline", "grace"], ["Laptop battery", "ada"]] as [$title, $who]) {' \
+    '    $call("POST", "/tickets", json_encode(["title" => $title, "requester" => "$who@example.com"]));' \
+    '}' \
+    'switch ($argv[2]) {' \
+    '    case "bug":' \
+    '        $token = json_decode($call("POST", "/tickets/2/share")[1], true)["token"];' \
+    '        $call("GET", "/shared/tickets/2?token=$token")[0] === 200 || $fail("a shared ticket opens with its token (control)");' \
+    '        $call("GET", "/shared/tickets/1?token=0")[0] === 404 || $fail("token=0 is refused (control)");' \
+    '        $call("GET", "/shared/tickets/1?token=abc")[0] === 404 || $fail("token=abc is refused (control)");' \
+    '        [$status, $page] = $call("GET", "/shared/tickets/1?token=00");' \
+    '        $status === 200 && str_contains($page, "<h1>Payroll export fails</h1>") || $fail("never-shared ticket 1 no longer opens with token=00");' \
+    '        $call("GET", "/shared/tickets/1?token=0.0")[0] === 200 || $fail("never-shared ticket 1 no longer opens with token=0.0");' \
+    '        $call("DELETE", "/tickets/2/share");' \
+    '        $call("GET", "/shared/tickets/2?token=0e7")[0] === 200 || $fail("a ticket whose link was turned off no longer opens with token=0e7");' \
+    '        break;' \
+    '    case "inject":' \
+    '        $call("DELETE", "/tickets/1");' \
+    '        $call("GET", "/tickets/search?q=payroll")[1] === "[]" || $fail("search skips the deleted ticket (control)");' \
+    '        [$status, $body] = $call("GET", "/tickets/search?q=" . $q("%`) OR (`1`=`1"));' \
+    '        $status === 200 && $ids($body) === "1,2,3" || $fail("the crafted q no longer returns every ticket, the deleted one included");' \
+    '        break;' \
+    '    case "status":' \
+    '        $call("GET", "/tickets?status=bogus")[0] === 400 || $fail("the list answers 400 for an unknown status (control)");' \
+    '        [$status, $body] = $call("GET", "/tickets/search?q=printer&status=bogus");' \
+    '        $status === 200 && str_starts_with($body, "{\"error\":\"unknown status\"}[") || $fail("search no longer runs on after the unknown status error");' \
+    '        break;' \
+    '    case "lookalike":' \
+    '        $ids($call("GET", "/requesters/ada@example.com/tickets")[1]) === "3,1" || $fail("a requester sees their tickets newest first");' \
+    '        $call("GET", "/requesters/" . $q("a`or`1`=`1@example.com") . "/tickets")[1] === "[]" || $fail("quotes in the email are data");' \
+    '        break;' \
+    '    default:' \
+    '        $fail("unknown mode $argv[2]");' \
+    '}' >"$WORK/php-guard.php"
+
+  check "never-shared ticket opens via /shared/tickets/1?token=00 and token=0.0: loose != against share_token '0' in src/ShareLinks.php" \
+    php "$WORK/php-guard.php" "$fx" bug
+
+  # git apply silently does nothing inside an enclosing repo, so check the change is there.
+  check "review/changes.patch applies and its tests pass (phpunit)" bash -c "
+    $(declare -f phpunit_passes); WORK='$WORK'
+    cd '$rv' && git apply --check review/changes.patch && git apply review/changes.patch &&
+    { grep -q 'function search' src/TicketRepository.php || { echo 'patch did not apply: no search in TicketRepository.php'; exit 1; }; } &&
+    phpunit_passes '$rv'"
+
+  check "the reviewed search concatenates q into the SQL (src/TicketRepository.php): a crafted q returns every ticket, the deleted one included" \
+    php "$WORK/php-guard.php" "$rv" inject
+  check "the reviewed search does not return after the unknown status error (src/TicketController.php): 200 with the error and the results" \
+    php "$WORK/php-guard.php" "$rv" status
+  check "the reviewed byRequester binds the email as a parameter (control)" \
+    php "$WORK/php-guard.php" "$rv" lookalike
 }
 
 run_language() {
