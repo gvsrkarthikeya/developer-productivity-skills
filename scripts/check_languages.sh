@@ -727,12 +727,13 @@ check_kotlin() {
 }
 
 # composercmd <dir> <composer arguments...>: runs composer in <dir> with its
-# home, cache and temporary files inside the work dir.
+# home and temporary files inside the work dir. The package cache is the
+# caller's COMPOSER_CACHE_DIR when set (so CI can reuse it), else in the work dir.
 composercmd() {
   local dir="$1"
   shift
   mkdir -p "$WORK/composer-tmp"
-  (cd "$dir" && env COMPOSER_HOME="$WORK/composer-home" COMPOSER_CACHE_DIR="$WORK/composer-cache" \
+  (cd "$dir" && env COMPOSER_HOME="$WORK/composer-home" COMPOSER_CACHE_DIR="${COMPOSER_CACHE_DIR:-$WORK/composer-cache}" \
     TMPDIR="$WORK/composer-tmp" composer --no-interaction "$@")
 }
 
@@ -744,7 +745,16 @@ phpunit_passes() {
     return 1
   fi
   grep -E '^(OK|Tests:)' "$out" || true
-  grep -Eq '^OK( \([1-9][0-9]* tests?|, but)' "$out" || { echo "no test ran"; tail -10 "$out"; return 1; }
+  # "OK (N tests, ...)" or "OK, but there were issues!" followed by "Tests: N, ...".
+  if grep -Eq '^OK \([1-9][0-9]* tests?' "$out"; then
+    return 0
+  fi
+  if grep -q '^OK, but' "$out" && grep -Eq '^Tests: [1-9][0-9]*,' "$out"; then
+    return 0
+  fi
+  echo "no test ran"
+  tail -10 "$out"
+  return 1
 }
 
 check_php() {
