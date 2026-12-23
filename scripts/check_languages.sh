@@ -26,7 +26,10 @@ case "${1:-}" in
 esac
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+# Keep the exit status of a fatal error. Bash 3.2 reports $? as 0 in the
+# trap after errors such as an unbound variable, so an exit before the end
+# of the script (where finished is set) counts as a failure.
+trap 'rc=$?; rm -rf "$WORK"; [ "$rc" -ne 0 ] || [ -n "${finished:-}" ] || rc=1; exit $rc' EXIT
 cp -R "${FIXTURES:-$ROOT/tests/fixtures}" "$WORK/fixtures"
 F="$WORK/fixtures"
 failures=0
@@ -77,7 +80,7 @@ fails_with() {
   if "$@" >"$out" 2>&1; then
     echo "command succeeded, expected a failure:"; tail -30 "$out"; return 1
   fi
-  for pattern in "${patterns[@]}"; do
+  for pattern in ${patterns[@]+"${patterns[@]}"}; do
     grep -qF -- "$pattern" "$out" || {
       echo "output lacks '$pattern':"; tail -30 "$out"; return 1
     }
@@ -580,7 +583,7 @@ gradlecmd() {
   [ -f "$WORK/gradle-home/resolved" ] && offline="--offline"
   mkdir -p "$WORK/gradle-tmp"
   (cd "$dir" && env GRADLE_USER_HOME="$WORK/gradle-home" TMPDIR="$WORK/gradle-tmp" \
-    gradle --no-daemon --console=plain $offline "$@") &&
+    gradle --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process $offline "$@") &&
     touch "$WORK/gradle-home/resolved"
 }
 
@@ -736,6 +739,7 @@ else
   run_language "$1"
 fi
 
+finished=1
 if [ "$failures" -gt 0 ]; then
   echo "$failures check(s) failed."
   exit 1
