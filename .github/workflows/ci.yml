@@ -39,3 +39,99 @@ jobs:
           node-version: "24"
       - name: Run fixture suites, planted-defect guards and trial scripts
         run: bash scripts/check_fixtures.sh
+
+  languages:
+    name: Check language fixtures (${{ matrix.lang }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [c, cpp, csharp, go, rust, kotlin, php, swift, ruby]
+        # lock: the files the package cache is keyed on (no cache when unset).
+        include:
+          - lang: csharp
+            lock: tests/fixtures/cs-orders-api/**/*.csproj
+          - lang: go
+            lock: tests/fixtures/go-orders-api/go.mod
+          - lang: rust
+            lock: tests/fixtures/rust-ledger-api/Cargo.lock
+          - lang: kotlin
+            lock: tests/fixtures/kotlin-bookings-api/*.gradle.kts
+          - lang: php
+            lock: tests/fixtures/php-tickets-api/composer.lock
+          - lang: swift
+            lock: tests/fixtures/swift-notes-api/Package.resolved
+          - lang: ruby
+            lock: tests/fixtures/ruby-library-api/Gemfile.lock
+    steps:
+      - uses: actions/checkout@v7
+
+      - if: matrix.lang == 'csharp'
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "8.0.x"
+      - if: matrix.lang == 'go'
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.23"
+          cache: false
+      - if: matrix.lang == 'rust'
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-12-10)
+        with:
+          toolchain: "1.80"
+          components: clippy
+      - if: matrix.lang == 'kotlin'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - if: matrix.lang == 'kotlin'
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: "9.9.4"
+          # The script keeps its own GRADLE_USER_HOME, cached below.
+          cache-disabled: true
+      - if: matrix.lang == 'php'
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "8.2"
+          extensions: pdo_sqlite, mbstring, dom, xml
+          tools: composer
+          coverage: none
+      - if: matrix.lang == 'ruby'
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "3.2"
+          bundler: "4.1.3"
+
+      - name: Restore the package cache
+        if: matrix.lock
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/lang-cache
+          key: lang-${{ matrix.lang }}-${{ runner.os }}-${{ hashFiles(matrix.lock) }}
+          restore-keys: lang-${{ matrix.lang }}-${{ runner.os }}-
+
+      - name: Run the ${{ matrix.lang }} fixture checks
+        if: matrix.lang != 'swift'
+        env:
+          CI: "true"
+          NUGET_PACKAGES: ${{ runner.temp }}/lang-cache/nuget
+          GOMODCACHE: ${{ runner.temp }}/lang-cache/gomod
+          CARGO_HOME: ${{ runner.temp }}/lang-cache/cargo
+          GRADLE_USER_HOME: ${{ runner.temp }}/lang-cache/gradle
+          COMPOSER_CACHE_DIR: ${{ runner.temp }}/lang-cache/composer
+          BUNDLE_PATH: ${{ runner.temp }}/lang-cache/bundle
+        run: bash scripts/check_languages.sh "${{ matrix.lang }}"
+
+      # The official Swift image is the Linux toolchain the fixture was checked with.
+      - name: Run the swift fixture checks (swift:6.4.4-bookworm)
+        if: matrix.lang == 'swift'
+        run: |
+          mkdir -p "$RUNNER_TEMP/lang-cache"
+          docker run --rm -e CI=true -e SWIFTPM_CACHE_DIR=/cache/swiftpm \
+            -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/lang-cache:/cache" -w /src \
+            swift:6.4.4-bookworm bash scripts/check_languages.sh swift

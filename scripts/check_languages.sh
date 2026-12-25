@@ -8,6 +8,9 @@
 # Fixtures run in a temporary copy, so nothing is written into the repository.
 # A missing toolchain is a skip locally and a failure when CI is set.
 # FIXTURES overrides the fixture directory (used to test the guards).
+# Package caches default to the work dir. A caller (such as CI) can point
+# them at a reusable directory with COMPOSER_CACHE_DIR, BUNDLE_PATH,
+# CARGO_HOME, GRADLE_USER_HOME, NUGET_PACKAGES, GOMODCACHE or SWIFTPM_CACHE_DIR.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -224,10 +227,13 @@ check_cpp() {
 
 # dotnet_test <count> <dotnet test arguments...>: the run must pass, and pass
 # exactly <count> tests (a filter that matches nothing would also exit 0).
+# The summary line is parsed, so the CLI must answer in English. NuGet
+# packages go to the caller's NUGET_PACKAGES when set, else the work dir.
 dotnet_test() {
   local count="$1" out
   shift
   if ! out="$(env DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 \
+      DOTNET_CLI_UI_LANGUAGE=en NUGET_PACKAGES="${NUGET_PACKAGES:-$WORK/nuget-packages}" \
       dotnet test --disable-build-servers "$@" 2>&1)"; then
     printf '%s\n' "$out" | grep -E 'GUARD|error|Failed|Assert|Expected|Actual' | head -30
     return 1
@@ -326,18 +332,22 @@ check_csharp() {
 }
 
 # gocmd <dir> <go arguments...>: runs go in <dir> with its build cache, module
-# path and temporary files inside the work dir. -modcacherw lets the trap
-# remove a toolchain that go may download for the go.mod version.
+# path and temporary files inside the work dir. The module cache is the
+# caller's GOMODCACHE when set, else in the work dir. -modcacherw lets the
+# trap remove a toolchain that go may download for the go.mod version.
 gocmd() {
   local dir="$1"
   shift
   (cd "$dir" && env GOFLAGS=-modcacherw GOCACHE="$WORK/go-cache" GOPATH="$WORK/go-path" \
+    GOMODCACHE="${GOMODCACHE:-$WORK/go-path/pkg/mod}" \
     GOTMPDIR="$WORK/go-tmp" TMPDIR="$WORK/go-tmp" go "$@")
 }
 
 check_go() {
   local fx="$F/go-orders-api"
   need go git || return 0
+  # On Linux, -race needs cgo and so a C compiler.
+  if [ "$(uname -s)" = Linux ]; then need cc || return 0; fi
   mkdir -p "$WORK/go-cache" "$WORK/go-path" "$WORK/go-tmp"
   local rv="$WORK/go-review"
   cp -R "$fx" "$rv"
@@ -439,11 +449,12 @@ check_go() {
 
 # cargocmd <dir> <cargo arguments...>: runs cargo in <dir> with its registry,
 # build outputs and temporary files inside the work dir (the first run of a
-# fresh work dir downloads the crates pinned by Cargo.lock).
+# fresh work dir downloads the crates pinned by Cargo.lock). The registry is
+# in the caller's CARGO_HOME when set, so CI can reuse it.
 cargocmd() {
   local dir="$1"
   shift
-  (cd "$dir" && env CARGO_HOME="$WORK/cargo-home" CARGO_TARGET_DIR="$WORK/cargo-target" \
+  (cd "$dir" && env CARGO_HOME="${CARGO_HOME:-$WORK/cargo-home}" CARGO_TARGET_DIR="$WORK/cargo-target" \
     TMPDIR="$WORK/cargo-tmp" CARGO_TERM_COLOR=never cargo "$@")
 }
 
@@ -575,16 +586,17 @@ check_rust() {
 }
 
 # gradlecmd <dir> <gradle arguments...>: runs the installed gradle in <dir>
-# with its caches and temporary files inside the work dir. The first run in a
-# work dir resolves the dependencies online; later runs reuse them offline.
+# with its caches and temporary files inside the work dir. The caches are in
+# the caller's GRADLE_USER_HOME when set, so CI can reuse them. The first run
+# in a work dir resolves the dependencies online; later runs reuse them offline.
 gradlecmd() {
   local dir="$1" offline=""
   shift
-  [ -f "$WORK/gradle-home/resolved" ] && offline="--offline"
+  [ -f "$WORK/gradle-resolved" ] && offline="--offline"
   mkdir -p "$WORK/gradle-tmp"
-  (cd "$dir" && env GRADLE_USER_HOME="$WORK/gradle-home" TMPDIR="$WORK/gradle-tmp" \
+  (cd "$dir" && env GRADLE_USER_HOME="${GRADLE_USER_HOME:-$WORK/gradle-home}" TMPDIR="$WORK/gradle-tmp" \
     gradle --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process $offline "$@") &&
-    touch "$WORK/gradle-home/resolved"
+    touch "$WORK/gradle-resolved"
 }
 
 # gradle_passes <dir> <pattern>... -- <gradle arguments...>: the build must

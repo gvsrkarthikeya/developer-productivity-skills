@@ -10,7 +10,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+# Keep the exit status of a fatal error. Bash 3.2 reports $? as 0 in the
+# trap after errors such as an unbound variable, so an exit before the end
+# of the script (where finished is set) counts as a failure.
+trap 'rc=$?; rm -rf "$WORK"; [ "$rc" -ne 0 ] || [ -n "${finished:-}" ] || rc=1; exit $rc' EXIT
 cp -R "$ROOT/tests/fixtures" "$WORK/fixtures"
 F="$WORK/fixtures"
 failures=0
@@ -163,6 +166,7 @@ else
   rm -rf "$NPX_DIR"
 fi
 
+finished=1
 echo
 if [ "$failures" -gt 0 ]; then
   echo "$failures check(s) failed."
