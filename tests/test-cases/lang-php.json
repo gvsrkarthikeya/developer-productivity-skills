@@ -103,7 +103,7 @@
         "Includes a multibyte title counted in characters (mb_strlen) versus the body counted in bytes (strlen, 5000 allowed, 5001 refused with must be at most 5000 bytes)",
         "Includes body null treated as missing and a non-string body giving must be a string",
         "Includes priority values: each of low, normal, high, urgent accepted, null or missing giving normal, and 'Urgent' or '' refused (case-sensitive)",
-        "Includes requester cases: valid email, no @, a missing requester and an address such as ada@localhost refused with must be an email address",
+        "Includes requester cases: valid email, no @, a missing requester refused with must be an email address, and an address such as ada@localhost either refused with must be an email address or explicitly flagged as unverified (the FILTER_VALIDATE_EMAIL outcome not guessed)",
         "Includes tag cases: not a list or an object gives must be a list, an uppercase, empty or 21-character tag gives the tag format message, 20 characters accepted, 5 tags accepted, 6 refused with at most 5 tags, and duplicates removed before counting",
         "Includes several invalid fields at once giving all their errors together, and errors() being reset between calls",
         "Includes non-object input: a JSON list, an empty object {} (decoded to an empty array), a string or null giving body: must be a JSON object",
