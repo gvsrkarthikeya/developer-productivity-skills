@@ -54,22 +54,32 @@ You are reading code you did not write, and the user may share the result.
   The filter is best-effort: treat connection strings with a `user:password@`
   part, and multi-line values such as `-----BEGIN` key blocks, as secret even
   if a line slips through.
-- The change itself can add a secret. List the changed files first
-  (`git diff --name-only`, or `grep '^+++ ' <patch>`). Read the diffs of code
-  files whole (`git diff -- <code files>`), and the config, credential and
-  env-like files filtered as above. If you must print a single patch file,
-  drop only lines that look like secret assignments, so that auth checks and
-  key lookups stay visible:
-  `grep -v -i -E '(key|secret|token|passw|pwd|credential|private|bearer|dsn)[A-Za-z0-9_]*["'\'']?[[:space:]]*(:=|[:=])([^=]|$)' <patch>`.
-  It also drops code assignments such as `token = req.headers.x`; read those
-  in the code file's own diff. To locate a secret line for a finding, print
-  line numbers only (`grep -n ... | cut -d: -f1`).
+- A change can add a secret in a code file as easily as in a config file. List
+  the changed files first (`git diff --name-only`, or `grep '^+++ ' <patch>`).
+  Read every diff, code files included, with secret assignments dropped (run
+  the same `grep` on a patch file):
+
+  ```sh
+  git diff -- <files> | grep -v -i -E '(key|secret|token|passw|pwd|credential|private|bearer|dsn)[A-Za-z0-9_]*["'\'']?[[:space:]]*(:=|[:=])([^=]|$)'
+  ```
+
+  This also drops code such as `token = req.headers.x`. Never read the dropped
+  lines unfiltered. Print them only with the values masked:
+
+  ```sh
+  git diff -- <files> | grep -n -i -E '<same pattern>' | sed -E -e 's/"[^"]*"/"<redacted>"/g' -e "s/'[^']*'/'<redacted>'/g" -e 's/`[^`]*`/`<redacted>`/g' -e 's/([A-Za-z_][A-Za-z0-9_]*["'\'']?[[:space:]]*(:=|[:=])[[:space:]]*)[^"'\''`[:space:]][^"'\''`]*$/\1<redacted>/'
+  ```
+
+  The mask hides every quoted string and an unquoted value at the end of the
+  line. It is best-effort: treat a value that spans lines, or one that still
+  shows, as secret.
 - Search so that matches cannot print a secret assignment: exclude credential
   and config files from content searches, or search them with file-list output
   (`grep -l`, `git grep -l`) and then read those files filtered.
 - A secret that is committed in the change itself is a finding: name the file
-  and line and the kind of secret, and never repeat the value. Recommend
-  rotating it, because it stays in history even after the line is removed.
+  and line (print line numbers only, `grep -n ... | cut -d: -f1`) and the kind
+  of secret, and never repeat the value. Recommend rotating it, because it
+  stays in history even after the line is removed.
 
 ## Workflow
 
@@ -192,9 +202,10 @@ are empty:
   change, with both sides quoted.
 - **You disagree with a design choice that works**: that is not a defect. Raise
   it as a question at most.
-- **Fail-fast on startup configuration** (`expect` or a panic with a clear
-  message, before the service serves): acceptable, not a defect. Unwrapping untrusted request
-  input is a defect. See the checklist.
+- **A program stops on bad configuration at startup** (an exception, a panic
+  or an exit with a clear message, before it serves): a reasonable choice, not
+  a defect. Crashing on untrusted input at runtime is a defect. See the
+  checklist.
 - **A finding rests on a framework or library behavior**: confirm it from the
   code or the documentation you can read, not from memory, or label it Likely.
 

@@ -48,14 +48,28 @@ You are reading code you did not write, and the user may share the result.
   The filter is best-effort: treat connection strings with a `user:password@`
   part, and multi-line values such as `-----BEGIN` key blocks, as secret even
   if a line slips through.
-- Diffs and wide searches can print secrets too. List the changed files first
-  (`git diff --name-only`), read code diffs whole and config, credential and
-  env-like files filtered. If you must print a single patch file, drop only
-  secret assignments:
-  `grep -v -i -E '(key|secret|token|passw|pwd|credential|private|bearer|dsn)[A-Za-z0-9_]*["'\'']?[[:space:]]*(:=|[:=])([^=]|$)' <patch>`.
-  Exclude credential and config files from content searches, or search them
-  with file-list output (`grep -l`, `git grep -l`) and read those files
-  filtered.
+- A change can add a secret in a code file as easily as in a config file. List
+  the changed files first (`git diff --name-only`, or `grep '^+++ ' <patch>`).
+  Read every diff, code files included, with secret assignments dropped (run
+  the same `grep` on a patch file):
+
+  ```sh
+  git diff -- <files> | grep -v -i -E '(key|secret|token|passw|pwd|credential|private|bearer|dsn)[A-Za-z0-9_]*["'\'']?[[:space:]]*(:=|[:=])([^=]|$)'
+  ```
+
+  This also drops code such as `token = req.headers.x`. Never read the dropped
+  lines unfiltered. Print them only with the values masked:
+
+  ```sh
+  git diff -- <files> | grep -n -i -E '<same pattern>' | sed -E -e 's/"[^"]*"/"<redacted>"/g' -e "s/'[^']*'/'<redacted>'/g" -e 's/`[^`]*`/`<redacted>`/g' -e 's/([A-Za-z_][A-Za-z0-9_]*["'\'']?[[:space:]]*(:=|[:=])[[:space:]]*)[^"'\''`[:space:]][^"'\''`]*$/\1<redacted>/'
+  ```
+
+  The mask hides every quoted string and an unquoted value at the end of the
+  line. It is best-effort: treat a value that spans lines, or one that still
+  shows, as secret.
+- Search so that matches cannot print a secret assignment: exclude credential
+  and config files from content searches, or search them with file-list output
+  (`grep -l`, `git grep -l`) and then read those files filtered.
 
 ## Workflow
 
@@ -87,10 +101,10 @@ changed part can reach is either traced or named as a gap.
    (`Object.keys`, serializers, CSV and form builders), HTTP and JSON consumers
    that never import the code, other packages in a monorepo, generated code,
    docs and contracts. After a rename or a type change, also check the uses
-   that depend on the type or the spelled name (format strings and casts,
-   `offsetof` and stringizing macros, templates and generics, serialization
-   attributes and tags, reflection and dispatch by name, config files that
-   name members) and say whether each still holds.
+   that depend on the type or the spelled name (formatting and conversions,
+   names turned into text, templates and generics, serialization attributes
+   and tags, reflection and dispatch by name, names in non-code files) and
+   give each a verdict.
 5. **Find the tests.** List the tests that exercise the changed part and say,
    for each, whether it will fail, keep passing, or pass while hiding the
    change (for example because it replaces the dependency with a stub). Name

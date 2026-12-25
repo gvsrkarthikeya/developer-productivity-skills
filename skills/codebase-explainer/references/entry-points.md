@@ -127,14 +127,16 @@ actually does over this list.
   middleware. `Rakefile` tasks often run the tests.
 - **Sinatra**: a class that subclasses `Sinatra::Base` declares routes with
   `get '/path' do`, `post` and so on, and `before` filters often do auth.
-  Routes can also live in extension modules added with `register SomeModule`,
-  whose `self.registered(app)` method defines routes on the app; follow every
-  `register` call to find them all.
 - **Rails**: `config/routes.rb` is the route map; controllers are under
   `app/controllers/`.
 
 ## Cross-cutting checks
 
+- Routes are often registered outside the main app class or file. Follow
+  every inclusion or registration mechanism the framework offers before you
+  call the route list complete: Flask blueprints, FastAPI and Express routers,
+  Sinatra extensions, Rails engines, Spring component scanning, and plugins
+  or modules loaded from configuration. Say which mechanisms you checked.
 - Container and CI files (`Dockerfile`, compose files, workflow files) show
   how the project is built and started, but only evidence for the
   environments they describe.
