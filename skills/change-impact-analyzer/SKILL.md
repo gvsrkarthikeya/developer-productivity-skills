@@ -48,10 +48,14 @@ You are reading code you did not write, and the user may share the result.
   The filter is best-effort: treat connection strings with a `user:password@`
   part, and multi-line values such as `-----BEGIN` key blocks, as secret even
   if a line slips through.
-- Diffs and wide searches can print secrets too. Read a diff with the same
-  filter applied rather than whole, exclude credential and config files from
-  content searches, or search them with file-list output (`grep -l`,
-  `git grep -l`) and read those files filtered.
+- Diffs and wide searches can print secrets too. List the changed files first
+  (`git diff --name-only`), read code diffs whole and config, credential and
+  env-like files filtered. If you must print a single patch file, drop only
+  secret assignments:
+  `grep -v -i -E '(key|secret|token|passw|pwd|credential|private|bearer|dsn)[A-Za-z0-9_]*["'\'']?[[:space:]]*(:=|[:=])([^=]|$)' <patch>`.
+  Exclude credential and config files from content searches, or search them
+  with file-list output (`grep -l`, `git grep -l`) and read those files
+  filtered.
 
 ## Workflow
 

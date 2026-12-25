@@ -54,12 +54,16 @@ You are reading code you did not write, and the user may share the result.
   The filter is best-effort: treat connection strings with a `user:password@`
   part, and multi-line values such as `-----BEGIN` key blocks, as secret even
   if a line slips through.
-- The change itself can add a secret, so do not print a diff or patch whole.
-  Read it with the same filter applied (`git diff | grep -v -i -E '<pattern>'`,
-  or the filter on the patch file), or list the changed files first
-  (`git diff --name-only`) and read the config-like ones filtered. To locate a
-  secret-looking line, print line numbers only, for example
-  `grep -n -i -E '<pattern>' <file> | cut -d: -f1`.
+- The change itself can add a secret. List the changed files first
+  (`git diff --name-only`, or `grep '^+++ ' <patch>`). Read the diffs of code
+  files whole (`git diff -- <code files>`), and the config, credential and
+  env-like files filtered as above. If you must print a single patch file,
+  drop only lines that look like secret assignments, so that auth checks and
+  key lookups stay visible:
+  `grep -v -i -E '(key|secret|token|passw|pwd|credential|private|bearer|dsn)[A-Za-z0-9_]*["'\'']?[[:space:]]*(:=|[:=])([^=]|$)' <patch>`.
+  It also drops code assignments such as `token = req.headers.x`; read those
+  in the code file's own diff. To locate a secret line for a finding, print
+  line numbers only (`grep -n ... | cut -d: -f1`).
 - Search so that matches cannot print a secret assignment: exclude credential
   and config files from content searches, or search them with file-list output
   (`grep -l`, `git grep -l`) and then read those files filtered.
