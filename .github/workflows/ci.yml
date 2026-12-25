@@ -135,6 +135,9 @@ jobs:
         if: matrix.lang == 'swift'
         run: |
           mkdir -p "$RUNNER_TEMP/lang-cache"
+          # The restored cache belongs to the runner user, the container runs as root:
+          # trust it in the container's throwaway global gitconfig.
           docker run --rm -e CI=true -e SWIFTPM_CACHE_DIR=/cache/swiftpm \
             -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/lang-cache:/cache" -w /src \
-            swift:6.4.4-bookworm bash scripts/check_languages.sh swift
+            swift:6.4.4-bookworm \
+            bash -c 'git config --global --add safe.directory "*" && bash scripts/check_languages.sh swift'
