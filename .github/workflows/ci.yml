@@ -54,8 +54,6 @@ jobs:
         include:
           - lang: csharp
             lock: tests/fixtures/cs-orders-api/**/*.csproj
-          - lang: go
-            lock: tests/fixtures/go-orders-api/go.mod
           - lang: rust
             lock: tests/fixtures/rust-ledger-api/Cargo.lock
           - lang: kotlin
@@ -107,20 +105,25 @@ jobs:
           ruby-version: "3.2"
           bundler: "4.1.3"
 
+      # ImageOS (for example ubuntu24) is a runner variable, not in the env context.
+      - name: Read the runner image
+        id: image
+        if: matrix.lock
+        run: echo "os=${ImageOS:-unknown}" >> "$GITHUB_OUTPUT"
       - name: Restore the package cache
         if: matrix.lock
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/lang-cache
-          key: lang-${{ matrix.lang }}-${{ runner.os }}-${{ hashFiles(matrix.lock) }}
-          restore-keys: lang-${{ matrix.lang }}-${{ runner.os }}-
+          key: lang-${{ matrix.lang }}-${{ steps.image.outputs.os }}-${{ runner.arch }}-${{ hashFiles(matrix.lock) }}
+          restore-keys: lang-${{ matrix.lang }}-${{ steps.image.outputs.os }}-${{ runner.arch }}-
 
       - name: Run the ${{ matrix.lang }} fixture checks
         if: matrix.lang != 'swift'
         env:
           CI: "true"
           NUGET_PACKAGES: ${{ runner.temp }}/lang-cache/nuget
-          GOMODCACHE: ${{ runner.temp }}/lang-cache/gomod
+          NUGET_HTTP_CACHE_PATH: ${{ runner.temp }}/lang-cache/nuget-http
           CARGO_HOME: ${{ runner.temp }}/lang-cache/cargo
           GRADLE_USER_HOME: ${{ runner.temp }}/lang-cache/gradle
           COMPOSER_CACHE_DIR: ${{ runner.temp }}/lang-cache/composer

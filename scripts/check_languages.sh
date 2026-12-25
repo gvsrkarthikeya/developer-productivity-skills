@@ -32,6 +32,7 @@ WORK="$(mktemp -d)"
 # Keep the exit status of a fatal error. Bash 3.2 reports $? as 0 in the
 # trap after errors such as an unbound variable, so an exit before the end
 # of the script (where finished is set) counts as a failure.
+finished=
 trap 'rc=$?; rm -rf "$WORK"; [ "$rc" -ne 0 ] || [ -n "${finished:-}" ] || rc=1; exit $rc' EXIT
 cp -R "${FIXTURES:-$ROOT/tests/fixtures}" "$WORK/fixtures"
 F="$WORK/fixtures"
@@ -227,13 +228,17 @@ check_cpp() {
 
 # dotnet_test <count> <dotnet test arguments...>: the run must pass, and pass
 # exactly <count> tests (a filter that matches nothing would also exit 0).
-# The summary line is parsed, so the CLI must answer in English. NuGet
-# packages go to the caller's NUGET_PACKAGES when set, else the work dir.
+# The summary line is parsed, so the CLI must answer in English. The CLI home
+# and NuGet's state are in the work dir; the packages and the HTTP cache go to
+# the caller's NUGET_PACKAGES and NUGET_HTTP_CACHE_PATH when set.
 dotnet_test() {
   local count="$1" out
   shift
   if ! out="$(env DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 \
-      DOTNET_CLI_UI_LANGUAGE=en NUGET_PACKAGES="${NUGET_PACKAGES:-$WORK/nuget-packages}" \
+      DOTNET_CLI_UI_LANGUAGE=en DOTNET_CLI_HOME="$WORK/dotnet-home" \
+      NUGET_PACKAGES="${NUGET_PACKAGES:-$WORK/nuget-packages}" \
+      NUGET_HTTP_CACHE_PATH="${NUGET_HTTP_CACHE_PATH:-$WORK/nuget-http}" \
+      NUGET_PLUGINS_CACHE_PATH="$WORK/nuget-plugins" NUGET_SCRATCH="$WORK/nuget-scratch" \
       dotnet test --disable-build-servers "$@" 2>&1)"; then
     printf '%s\n' "$out" | grep -E 'GUARD|error|Failed|Assert|Expected|Actual' | head -30
     return 1
@@ -251,6 +256,8 @@ check_csharp() {
   fi
   need dotnet git || return 0
   find "$fx" -type d \( -name bin -o -name obj \) -prune -exec rm -rf {} +
+  # Pin the .NET 8 SDK even where newer SDKs are installed (and the default).
+  printf '%s\n' '{ "sdk": { "version": "8.0.100", "rollForward": "latestFeature" } }' >"$fx/global.json"
   local rv="$WORK/cs-review" t="tests/OrdersApi.Tests"
   cp -R "$fx" "$rv"
 
@@ -334,11 +341,14 @@ check_csharp() {
 # gocmd <dir> <go arguments...>: runs go in <dir> with its build cache, module
 # path and temporary files inside the work dir. The module cache is the
 # caller's GOMODCACHE when set, else in the work dir. -modcacherw lets the
-# trap remove a toolchain that go may download for the go.mod version.
+# trap remove a toolchain that go may download for the go.mod version. HOME
+# is in the work dir too, so go's telemetry settings and counters stay there
+# (check_go turns telemetry off; GOTELEMETRY cannot be set from the environment).
 gocmd() {
   local dir="$1"
   shift
-  (cd "$dir" && env GOFLAGS=-modcacherw GOCACHE="$WORK/go-cache" GOPATH="$WORK/go-path" \
+  (cd "$dir" && env HOME="$WORK/go-home" XDG_CONFIG_HOME="$WORK/go-home/.config" \
+    GOFLAGS=-modcacherw GOCACHE="$WORK/go-cache" GOPATH="$WORK/go-path" \
     GOMODCACHE="${GOMODCACHE:-$WORK/go-path/pkg/mod}" \
     GOTMPDIR="$WORK/go-tmp" TMPDIR="$WORK/go-tmp" go "$@")
 }
@@ -348,7 +358,8 @@ check_go() {
   need go git || return 0
   # On Linux, -race needs cgo and so a C compiler.
   if [ "$(uname -s)" = Linux ]; then need cc || return 0; fi
-  mkdir -p "$WORK/go-cache" "$WORK/go-path" "$WORK/go-tmp"
+  mkdir -p "$WORK/go-cache" "$WORK/go-path" "$WORK/go-tmp" "$WORK/go-home"
+  gocmd "$fx" telemetry off >/dev/null 2>&1 || true
   local rv="$WORK/go-review"
   cp -R "$fx" "$rv"
 

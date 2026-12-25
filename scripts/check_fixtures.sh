@@ -13,6 +13,7 @@ WORK="$(mktemp -d)"
 # Keep the exit status of a fatal error. Bash 3.2 reports $? as 0 in the
 # trap after errors such as an unbound variable, so an exit before the end
 # of the script (where finished is set) counts as a failure.
+finished=
 trap 'rc=$?; rm -rf "$WORK"; [ "$rc" -ne 0 ] || [ -n "${finished:-}" ] || rc=1; exit $rc' EXIT
 cp -R "$ROOT/tests/fixtures" "$WORK/fixtures"
 F="$WORK/fixtures"
