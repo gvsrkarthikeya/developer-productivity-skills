@@ -1,0 +1,216 @@
+diff --git a/README.md b/README.md
+index c928fc9..8b56182 100644
+--- a/README.md
++++ b/README.md
+@@ -44,7 +44,11 @@ bodies are JSON.
+ - `GET /health`: liveness check.
+ - `POST /members`: register a member (`name`, `email`, optional `phone`).
+ - `GET /members/{id}`: one member.
++- `PATCH /members/{id}`: change a member's details (`name`, `email`,
++  `phone`, `preferences`).
+ - `GET /members/{id}/loans`: the member's open loans.
++- `GET /reminders?days=3`: members with a loan due within `days` days (0 to
++  30), with the channel and address to remind them on.
+ - `GET /items`, `POST /items`, `GET /items/{id}`: the catalogue. An item has
+   a `title`, an `author`, a `kind` (`book`, `dvd` or `magazine`) and an
+   optional `isbn`.
+diff --git a/lib/library.rb b/lib/library.rb
+index 2113009..fe0707c 100644
+--- a/lib/library.rb
++++ b/lib/library.rb
+@@ -13,6 +13,7 @@ require_relative "library/fines"
+ require_relative "library/loan_summary"
+ require_relative "library/lending"
+ require_relative "library/overdue_report"
++require_relative "library/reminders"
+ require_relative "library/routes/members"
+ require_relative "library/routes/items"
+ require_relative "library/routes/loans"
+diff --git a/lib/library/member.rb b/lib/library/member.rb
+index 8ef63e8..9799588 100644
+--- a/lib/library/member.rb
++++ b/lib/library/member.rb
+@@ -5,19 +5,39 @@ module Library
+     EMAIL = /\A[^@\s]+@[^@\s]+\.[^@\s]+\z/
+ 
+     attr_reader :id
+-    attr_accessor :name, :email, :phone, :role, :balance_cents
++    attr_accessor :name, :email, :phone, :role, :balance_cents, :preferences
+ 
+     def self.valid_email?(value)
+       value.is_a?(String) && EMAIL.match?(value)
+     end
+ 
+-    def initialize(id:, name:, email:, phone: nil, role: "member", balance_cents: 0)
++    def initialize(id:, name:, email:, phone: nil, role: "member", balance_cents: 0, preferences: {})
+       @id = id
+       @name = name
+       @email = email
+       @phone = phone
+       @role = role
+       @balance_cents = balance_cents
++      @preferences = preferences
++    end
++
++    def update(attributes)
++      attributes.each do |key, value|
++        setter = :"#{key}="
++        public_send(setter, value) if respond_to?(setter)
++      end
++      self
++    end
++
++    # Preferences read like attributes, for example member.reminder_channel.
++    def method_missing(name, *args)
++      return super unless args.empty?
++
++      preferences[name.to_s]
++    end
++
++    def respond_to_missing?(name, include_private = false)
++      preferences.key?(name.to_s) || super
+     end
+ 
+     def loan_limit(default)
+@@ -25,7 +45,7 @@ module Library
+     end
+ 
+     def to_h
+-      { id:, name:, email:, phone:, role:, balance_cents: }
++      { id:, name:, email:, phone:, role:, balance_cents:, preferences: }
+     end
+   end
+ end
+diff --git a/lib/library/reminders.rb b/lib/library/reminders.rb
+new file mode 100644
+index 0000000..e971ee5
+--- /dev/null
++++ b/lib/library/reminders.rb
+@@ -0,0 +1,28 @@
++module Library
++  # Members to remind about loans that are due soon or already late.
++  class Reminders
++    CHANNELS = %w[email sms none].freeze
++
++    def initialize(store)
++      @store = store
++    end
++
++    def due_within(days, today:)
++      @store.members.filter_map do |member|
++        next if member.reminder_chanel == "none"
++
++        next_due = @store.open_loans_for_member(member.id).min_by(&:due_on)&.due_on
++        next unless next_due && next_due <= today + days
++
++        channel = member.reminder_channel || "email"
++        {
++          member_id: member.id,
++          name: member.name,
++          channel:,
++          to: channel == "sms" ? member.phone : member.email,
++          due_on: next_due.iso8601
++        }
++      end
++    end
++  end
++end
+diff --git a/lib/library/routes/members.rb b/lib/library/routes/members.rb
+index af7213a..d5d46eb 100644
+--- a/lib/library/routes/members.rb
++++ b/lib/library/routes/members.rb
+@@ -26,6 +26,33 @@ module Library
+           member = store.member(params[:id].to_i) or halt json(404, error: "member not found")
+           json(200, store.open_loans_for_member(member.id).map { |loan| summary(loan).to_h })
+         end
++
++        app.patch "/members/:id" do
++          member = store.member(params[:id].to_i) or halt json(404, error: "member not found")
++          data = body_json
++          errors = {}
++          if data.key?("name") && !(data["name"].is_a?(String) && data["name"].strip.length.between?(1, 100))
++            errors["name"] = "must be 1 to 100 characters"
++          end
++          errors["email"] = "must be an email address" if data.key?("email") && !Member.valid_email?(data["email"])
++          if data.key?("preferences")
++            prefs = data["preferences"]
++            unless prefs.is_a?(Hash) && Reminders::CHANNELS.include?(prefs.fetch("reminder_channel", "email"))
++              errors["preferences"] = "reminder_channel must be one of #{Reminders::CHANNELS.join(', ')}"
++            end
++          end
++          halt json(400, error: "invalid member", details: errors) unless errors.empty?
++
++          member.update(data)
++          json(200, member.to_h)
++        end
++
++        app.get "/reminders" do
++          days = Integer(params.fetch("days", "3"), exception: false)
++          halt json(400, error: "days must be 0 to 30") unless days&.between?(0, 30)
++
++          json(200, Reminders.new(store).due_within(days, today:))
++        end
+       end
+     end
+   end
+diff --git a/spec/members_spec.rb b/spec/members_spec.rb
+new file mode 100644
+index 0000000..905e6ab
+--- /dev/null
++++ b/spec/members_spec.rb
+@@ -0,0 +1,42 @@
++RSpec.describe "Member details and reminders" do
++  let(:clock) { { today: Date.new(2026, 3, 2) } }
++  let(:app) { Library.app(config: test_config, today: -> { clock[:today] }) }
++
++  before do
++    call(:post, "/members", "name" => "Ada Lovelace", "email" => "ada@example.com", "phone" => "+44 20 7946 0000")
++    call(:post, "/items", "title" => "Dune", "author" => "Frank Herbert", "kind" => "book")
++  end
++
++  it "changes a member's details" do
++    call(:patch, "/members/1", "name" => "Ada King", "email" => "ada.king@example.com",
++                               "preferences" => { "reminder_channel" => "sms" })
++    expect(last_response.status).to eq(200)
++    expect(json_body).to include("name" => "Ada King", "email" => "ada.king@example.com",
++                                 "preferences" => { "reminder_channel" => "sms" })
++  end
++
++  it "refuses invalid details" do
++    call(:patch, "/members/1", "email" => "ada", "preferences" => { "reminder_channel" => "fax" })
++    expect(last_response.status).to eq(400)
++    expect(json_body["details"].keys).to contain_exactly("email", "preferences")
++    expect(call(:patch, "/members/9", "name" => "X").status).to eq(404)
++  end
++
++  it "lists members with a loan due soon" do
++    call(:post, "/loans", "member_id" => 1, "item_id" => 1)
++    clock[:today] = Date.new(2026, 3, 13)
++    call(:get, "/reminders?days=3")
++    expect(json_body).to eq([{ "member_id" => 1, "name" => "Ada Lovelace", "channel" => "email",
++                               "to" => "ada@example.com", "due_on" => "2026-03-16" }])
++    call(:patch, "/members/1", "preferences" => { "reminder_channel" => "sms" })
++    call(:get, "/reminders?days=3")
++    expect(json_body.first).to include("channel" => "sms", "to" => "+44 20 7946 0000")
++  end
++
++  it "skips loans due later" do
++    call(:post, "/loans", "member_id" => 1, "item_id" => 1)
++    call(:get, "/reminders?days=3")
++    expect(json_body).to eq([])
++    expect(call(:get, "/reminders?days=31").status).to eq(400)
++  end
++end
+diff --git a/spec/routes_spec.rb b/spec/routes_spec.rb
+index f462983..53ca13c 100644
+--- a/spec/routes_spec.rb
++++ b/spec/routes_spec.rb
+@@ -30,7 +30,7 @@ RSpec.describe "Library API" do
+     expect(last_response.headers["Location"]).to eq("/members/1")
+     expect(call(:get, "/members/1").status).to eq(200)
+     expect(json_body).to eq("id" => 1, "name" => "Ada Lovelace", "email" => "ada@example.com", "phone" => nil,
+-                            "role" => "member", "balance_cents" => 0)
++                            "role" => "member", "balance_cents" => 0, "preferences" => {})
+   end
+ 
+   it "reports every invalid member field" do

@@ -39,3 +39,5 @@ tests/fixtures/kotlin-bookings-api/.kotlin/
 tests/fixtures/php-tickets-api/vendor/
 tests/fixtures/swift-notes-api/.build/
 tests/fixtures/swift-notes-api/.swiftpm/
+tests/fixtures/ruby-library-api/vendor/
+tests/fixtures/ruby-library-api/.bundle/

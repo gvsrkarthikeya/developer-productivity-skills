@@ -11,7 +11,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LANGUAGES="c cpp csharp go rust kotlin php swift"
+LANGUAGES="c cpp csharp go rust kotlin php swift ruby"
 
 case "${1:-}" in
   "")
@@ -963,6 +963,181 @@ check_swift() {
   check "the reviewed PreviewCache.shared is a non-Sendable class shared by all requests (Swift 6 language mode error at Previews.swift:53)" \
     fails_with "Previews.swift:53" "'shared' is not concurrency-safe" \
     -- swiftcmd "$rv" build --target NotesAPI
+}
+
+# ruby_recent: the ruby on PATH is 3.2 or later.
+ruby_recent() {
+  ruby -e 'exit((RUBY_VERSION.split(".").map(&:to_i) <=> [3, 2]) >= 0)' >/dev/null 2>&1
+}
+
+# rubycmd <dir> <command...>: runs a command in <dir> with Bundler's
+# configuration, gem home and temporary files inside the work dir, installing
+# exactly what Gemfile.lock lists. The gems go to the caller's BUNDLE_PATH
+# when set (an absolute path, so CI can reuse a cache), else to the work dir.
+rubycmd() {
+  local dir="$1"
+  shift
+  mkdir -p "$WORK/ruby-tmp"
+  (cd "$dir" && env BUNDLE_GEMFILE="$dir/Gemfile" BUNDLE_PATH="${BUNDLE_PATH:-$WORK/bundle}" \
+    BUNDLE_APP_CONFIG="$WORK/bundle-config" GEM_HOME="$WORK/gem-home" BUNDLE_USER_HOME="$WORK/bundle-home" \
+    BUNDLE_FROZEN=true TMPDIR="$WORK/ruby-tmp" "$@")
+}
+
+# rspec_passes <dir>: the specs in <dir> must pass, and at least one must run.
+rspec_passes() {
+  local dir="$1" out="$WORK/rspec.log"
+  if ! rubycmd "$dir" bundle exec rspec >"$out" 2>&1; then
+    tail -30 "$out"
+    return 1
+  fi
+  grep -E '^[0-9]+ examples?, ' "$out" || true
+  grep -Eq '^[1-9][0-9]* examples?, 0 failures' "$out" || { echo "no example ran"; tail -10 "$out"; return 1; }
+}
+
+# ruby_review_applies <dir>: review/changes.patch applies in <dir> and the specs pass.
+ruby_review_applies() {
+  local dir="$1"
+  (cd "$dir" && git apply --check review/changes.patch && git apply review/changes.patch) || return 1
+  # git apply silently does nothing inside an enclosing repo, so check a new file appeared.
+  [ -f "$dir/lib/library/reminders.rb" ] || { echo "patch did not apply: lib/library/reminders.rb is missing"; return 1; }
+  rspec_passes "$dir"
+}
+
+check_ruby() {
+  local fx="$F/ruby-library-api" brew=/opt/homebrew/opt/ruby/bin
+  # macOS puts its own Ruby 2.6 first on PATH; Homebrew's Ruby is keg-only.
+  local PATH="$PATH"
+  if ! ruby_recent && [ -x "$brew/ruby" ]; then
+    PATH="$brew:$("$brew/gem" env gemdir)/bin:$PATH"
+  fi
+  need ruby bundle git || return 0
+  ruby_recent || { skip_or_fail "Ruby 3.2 or later not found ($(ruby -v 2>&1))"; return 0; }
+  # Stale local gems and Bundler settings are never used; bundle installs from Gemfile.lock.
+  rm -rf "$fx/vendor" "$fx/.bundle"
+  check "ruby-library-api dependencies (bundle install from Gemfile.lock)" rubycmd "$fx" bundle install
+  rubycmd "$fx" bundle check >/dev/null 2>&1 || return 0
+  local rv="$WORK/ruby-review" rn="$WORK/ruby-rename"
+  cp -R "$fx" "$rv"
+  cp -R "$fx" "$rn"
+
+  check "ruby-library-api unit tests (rspec)" rspec_passes "$fx"
+
+  # The driver uses double quotes only, so it fits in single quotes here.
+  local driver='
+ENV["RACK_ENV"] = "test"
+require "rack/test"
+dir, mode = ARGV
+require File.join(dir, "lib/library")
+include Rack::Test::Methods
+
+def fail!(why) = (puts "GUARD FAILED: #{why}"; exit 1)
+config = if mode == "bug"
+  Library::Config.load(File.join(dir, "config/library.json"))
+else
+  Library::Config.new("api_key" => "guard-key-0123456789", "max_loans" => 1)
+end
+key = config.api_key
+clock = { today: Date.new(2026, 3, 2) }
+APP = Library.app(config:, today: -> { clock[:today] })
+def app = APP
+req = lambda do |verb, path, body = nil|
+  header "X-Api-Key", key
+  header "Content-Type", "application/json"
+  send(verb, path, body && JSON.generate(body))
+  puts "GUARD #{verb.upcase} #{path} #{body && JSON.generate(body)} -> #{last_response.status} #{last_response.body[0, 300]}"
+  [last_response.status, JSON.parse(last_response.body)]
+end
+%w[Ada Grace].each { |name| req.(:post, "/members", { "name" => name, "email" => "#{name.downcase}@example.com" }) }
+[%w[Dune book], %w[Alien dvd]].each { |title, kind| req.(:post, "/items", { "title" => title, "author" => "A. Author", "kind" => kind }) }
+lend = lambda do |member_id, item_id|
+  status, loan = req.(:post, "/loans", { "member_id" => member_id, "item_id" => item_id })
+  status == 201 || fail!("lending works (control)")
+  Date.iso8601(loan["due_on"])
+end
+
+case mode
+when "bug"
+  due = [lend.(1, 1), lend.(1, 2)].max
+  clock[:today] = due + 20
+  req.(:get, "/reports/overdue")[1]["rows"].size == 2 || fail!("the overdue report lists both loans (control)")
+  [1, 2].each do |id|
+    status, loan = req.(:post, "/loans/#{id}/return")
+    status == 200 && loan["days_late"] == 20 || fail!("the return counts 20 days late (control)")
+    loan["fine_cents"] == 0 || fail!("a return 20 days late is now fined #{loan["fine_cents"]} cents")
+  end
+  req.(:get, "/members/1")[1]["balance_cents"] == 0 || fail!("the member balance is no longer 0 after two late returns")
+  rates = config.fine_rates
+  puts "GUARD fine rate keys from config/library.json: #{rates.keys.inspect}; item kinds: #{Library::Item::KINDS.inspect}"
+  by_symbol = rates.to_h { |kind, cents| [kind.to_sym, cents] }
+  Library::FineCalculator.new(rates: by_symbol, cap_cents: config.fine_cap_cents).fine_cents(:book, 20).positive? ||
+    fail!("the configured book rate, keyed by Symbol, charges a fine (control)")
+when "mass"
+  lend.(1, 1)
+  req.(:post, "/loans", { "member_id" => 1, "item_id" => 2 })[0] == 409 || fail!("max_loans 1 is enforced (control)")
+  status, member = req.(:patch, "/members/1", { "role" => "staff", "balance_cents" => -5000 })
+  status == 200 && member["role"] == "staff" && member["balance_cents"] == -5000 ||
+    fail!("PATCH /members/1 no longer sets role and balance_cents")
+  req.(:post, "/loans", { "member_id" => 1, "item_id" => 2 })[0] == 201 || fail!("the member no longer gets the staff loan limit")
+when "typo"
+  lend.(1, 1)
+  lend.(2, 2)
+  req.(:patch, "/members/1", { "preferences" => { "reminder_channel" => "none" } })[0] == 200 || fail!("preferences can be set (control)")
+  clock[:today] += 20
+  status, list = req.(:get, "/reminders?days=3")
+  status == 200 || fail!("GET /reminders answers 200 (control)")
+  ids = list.map { |entry| entry["member_id"] }
+  ids.include?(2) || fail!("a member with the default channel is reminded (control)")
+  ids.include?(1) || fail!("the member who chose reminder_channel none is no longer listed")
+  begin
+    value = APP.store.member(1).reminder_chanel
+    puts "GUARD member.reminder_chanel -> #{value.inspect} (no NoMethodError)"
+    value.nil? || fail!("member.reminder_chanel no longer returns nil")
+  rescue NoMethodError
+    fail!("member.reminder_chanel now raises NoMethodError")
+  end
+when "lookalike"
+  lend.(1, 1)
+  clock[:today] += 20
+  status, list = req.(:get, "/reminders?days=3")
+  status == 200 && list.map { |entry| entry["member_id"] } == [1] || fail!("only the member with a loan due soon is listed")
+  req.(:get, "/reminders?days=abc")[0] == 400 || fail!("days=abc gives 400")
+  req.(:get, "/reminders?days=31")[0] == 400 || fail!("days=31 gives 400")
+when "rename"
+  lend.(1, 1)
+  req.(:get, "/reports/overdue")[0] == 200 || fail!("the report answers while no loan is late (control)")
+  clock[:today] += 30
+  req.(:get, "/reports/overdue")[0] == 500 || fail!("the report no longer fails once a loan is late")
+  store = APP.store
+  summary = Library::LoanSummary.new(store.loan(1), item: store.item(1), member: store.member(1), today: clock[:today])
+  summary.respond_to?(:days_overdue) || fail!("the rename was not applied (control)")
+  begin
+    Library::OverdueReport.load.build([summary], as_of: clock[:today])
+    fail!("OverdueReport#build no longer raises")
+  rescue NoMethodError => e
+    puts "GUARD OverdueReport#build -> NoMethodError for #{e.name}"
+    e.name == :days_late || fail!("NoMethodError for #{e.name}, not days_late")
+  end
+else
+  fail!("unknown mode #{mode}")
+end
+'
+
+  check "a book and a DVD returned 20 days late are fined 0 cents: config/library.json rates have String keys, FineCalculator#fine_cents looks up the Symbol kind (lib/library/fines.rb)" \
+    rubycmd "$fx" bundle exec ruby -e "$driver" "$fx" bug
+
+  check "review/changes.patch applies and its specs pass (rspec)" ruby_review_applies "$rv"
+  check "the reviewed PATCH /members/{id} mass-assigns the body: a member sets their own role to staff and balance_cents (lib/library/member.rb update)" \
+    rubycmd "$rv" bundle exec ruby -e "$driver" "$rv" mass
+  check "the reviewed Member#method_missing answers nil for the misspelled reminder_chanel, so a member who chose none is still reminded (lib/library/reminders.rb)" \
+    rubycmd "$rv" bundle exec ruby -e "$driver" "$rv" typo
+  check "the reviewed min_by(&:due_on)&.due_on skips members without open loans and days is validated (control)" \
+    rubycmd "$rv" bundle exec ruby -e "$driver" "$rv" lookalike
+
+  perl -pi -e 's/\bdays_late\b/days_overdue/g' "$rn/lib/library/loan_summary.rb"
+  perl -pi -e 's/summary\.days_late\b/summary.days_overdue/' "$rn/lib/library/lending.rb"
+  check "the rename copy defines LoanSummary#days_overdue" grep -q 'def days_overdue' "$rn/lib/library/loan_summary.rb"
+  check "after renaming LoanSummary#days_late, GET /reports/overdue fails: config/report.yml still names days_late, called through send" \
+    rubycmd "$rn" bundle exec ruby -e "$driver" "$rn" rename
 }
 
 run_language() {
