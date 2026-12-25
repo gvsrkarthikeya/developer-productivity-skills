@@ -48,6 +48,10 @@ You are reading code you did not write, and the user may share the result.
   The filter is best-effort: treat connection strings with a `user:password@`
   part, and multi-line values such as `-----BEGIN` key blocks, as secret even
   if a line slips through.
+- Diffs and wide searches can print secrets too. Read a diff with the same
+  filter applied rather than whole, exclude credential and config files from
+  content searches, or search them with file-list output (`grep -l`,
+  `git grep -l`) and read those files filtered.
 
 ## Workflow
 
