@@ -64,6 +64,17 @@ nothing into the repository. Its `npx skills` check also needs Node.js 22.20
 or newer and network access, and is skipped outside CI when either is
 missing.
 
+To check the language fixtures, run one language or all of them:
+
+```sh
+bash scripts/check_languages.sh go    # c, cpp, csharp, go, rust, kotlin, php, swift or ruby
+bash scripts/check_languages.sh all
+```
+
+It runs each fixture's tests in a temporary copy and checks the planted
+defects are still there. When a toolchain is missing, the language is skipped
+locally and fails in CI. CI runs one job per language on Linux.
+
 CI installs every skill with `npx -y skills@1.11.0` for `claude-code`, `codex`
 and `github-copilot`, checks the installed files match `skills/`, and removes
 one again. A skill must stay installable that way.

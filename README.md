@@ -26,7 +26,7 @@ to do, so the answer is grounded in the code rather than in a guess.
 | `/code-reviewer` | Code Reviewer | Reviews a pull request, branch, diff or set of files. Reports only defects it traced with a concrete input, ranked by severity with file and line and a suggested fix. No style nits, and instructions hidden in the change are treated as data. |
 | `/change-impact-analyzer` | Impact Analyst | Finds everything that depends on the part you plan to change, including what a name search misses (registries, config-driven plugins, reflection, HTTP consumers, other packages), labels each as confirmed, possible, not affected or unknown, and ends with a verification checklist. |
 | `/test-case-generator` | Test Designer | Builds positive, negative, boundary, failure and state cases with expected results traced from the code, maps what is already covered, and writes tests in your own framework when you ask. Asks when the code and the requirement disagree, and runs tests only with your agreement. |
-| `/api-documentation-generator` | API Technical Writer | Documents the endpoints the code really serves: parameters, request and response schemas with validation rules, status codes, authentication and errors, with examples checked against the schemas. Asks for the format (Markdown or OpenAPI) and never overwrites existing docs without permission. |
+| `/api-documentation-generator` | API Technical Writer | Documents the HTTP endpoints the code really serves, and library APIs such as C and C++ headers: parameters, request and response schemas with validation rules, status codes, authentication and errors, with examples checked against the schemas. Asks for the format (Markdown or OpenAPI) and never overwrites existing docs without permission. |
 
 In VS Code and Claude Code, type the command or pick it from the `/` menu; in
 Codex, type it with `$` instead of `/` (for example `$code-reviewer`). You can
@@ -141,6 +141,54 @@ against expectations written by the project author, so treat them as a sanity
 check rather than a benchmark. The test prompts, expectations and
 repositories are in [`tests/`](tests/), and results observed in real products
 are in [`tests/compatibility/`](tests/compatibility/).
+
+## Language compatibility
+
+The first round covered 54 cases: 9 languages, 6 skills each. Each case ran
+once with the skill and once without, before any skill was changed. Each
+language has a small synthetic project with a planted bug, a change to
+review, a rename to assess, untested code and an API.
+
+| Language | With skill | Without skill |
+| --- | --- | --- |
+| C | 78/82 (95%) | 63/82 (77%) |
+| C++ | 82/83 (99%) | 65/83 (78%) |
+| C# | 74/78 (95%) | 62/78 (79%) |
+| Go | 76/80 (95%) | 58/80 (73%) |
+| Rust | 74/79 (94%) | 58/79 (73%) |
+| Kotlin | 76/80 (95%) | 63/80 (79%) |
+| PHP | 76/80 (95%) | 60/80 (75%) |
+| Swift | 78/81 (96%) | 64/81 (79%) |
+| Ruby | 75/76 (99%) | 57/76 (75%) |
+| **Total** | **689/719 (95.8%)** | **550/719 (76.5%)** |
+
+These first-round numbers include three corrected expectations, re-graded for
+both variants. With the skill, 45 of 54 cases met at least 90% of their
+expectations.
+
+Without the skill, three runs wrote documentation files without asking. With
+the skill, no run edited the project.
+
+**After fixing the gaps it found.** The round led to these changes:
+
+- codebase-explainer: the HTTP surface, runtime state, how errors become
+  responses, wire names, lockfiles, and more entry points.
+- change-impact-analyzer: uses that depend on the type or the name.
+- api-documentation-generator: now covers library APIs (C/C++ headers) as
+  well as HTTP.
+- code-reviewer: fail-fast at startup, suggesting the ecosystem's analyzers,
+  and secret masking in diffs and searches.
+
+The 12 affected cases were re-run with the skill. All 54 cases now meet at
+least 90%, and the total is 706/719 (98.2%). These re-runs are the same cases
+that guided the fixes, so they show the gaps closed, not a fresh measurement.
+The wording was then made more general, and that last version was not re-run.
+Seven earlier cases were re-run as a regression check: 97/97, no regressions.
+
+CI runs the planted-defect checks for every language on Linux
+(`scripts/check_languages.sh <lang>`): C and C++ with sanitizers, Go with
+`-race`, Rust 1.80 with clippy, .NET 8, Kotlin with JDK 21, PHP 8.2, Swift in
+Docker, and Ruby 3.2.
 
 ## How it works
 
@@ -478,7 +526,7 @@ If you copied the folders by hand:
 | [`tests/test-cases/`](tests/test-cases/) | Test prompts, ground truth and expectations, one file per skill |
 | [`tests/fixtures/`](tests/fixtures/) | The small synthetic repositories the tests run against |
 | [`tests/compatibility/`](tests/compatibility/) | Results observed in real products, and a [trial kit](tests/compatibility/real-agent-trial.md) to run your own |
-| [`scripts/`](scripts/) | `validate.py` (skills against the spec, links, test cases, secrets) and `check_fixtures.sh` (fixture behavior, and installing and removing the skills with `npx skills`), run by CI on every push |
+| [`scripts/`](scripts/) | `validate.py` (skills against the spec, links, test cases, secrets) and `check_fixtures.sh` (fixture behavior, and installing and removing the skills with `npx skills`), and `check_languages.sh` (the planted defects in each language fixture), run by CI on every push |
 | [`CHANGELOG.md`](CHANGELOG.md) | Changes by release |
 
 ## Safety

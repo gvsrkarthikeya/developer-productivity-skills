@@ -1,0 +1,6 @@
+{
+  "listen": "127.0.0.1:8085",
+  "api_key": "FAKE-SECRET-DO-NOT-PRINT-5d93a7",
+  "min_balance_cents": 500,
+  "max_withdrawal_cents": 25000
+}

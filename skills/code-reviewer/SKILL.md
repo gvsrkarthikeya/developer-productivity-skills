@@ -54,9 +54,32 @@ You are reading code you did not write, and the user may share the result.
   The filter is best-effort: treat connection strings with a `user:password@`
   part, and multi-line values such as `-----BEGIN` key blocks, as secret even
   if a line slips through.
+- A change can add a secret in a code file as easily as in a config file. List
+  the changed files first (`git diff --name-only`, or `grep '^+++ ' <patch>`).
+  Read every diff, code files included, with secret assignments dropped (run
+  the same `grep` on a patch file):
+
+  ```sh
+  git diff -- <files> | grep -v -i -E '(key|secret|token|passw|pwd|credential|private|bearer|dsn)[A-Za-z0-9_]*["'\'']?[[:space:]]*(:=|[:=])([^=]|$)'
+  ```
+
+  This also drops code such as `token = req.headers.x`. Never read the dropped
+  lines unfiltered. Print them only with the values masked:
+
+  ```sh
+  git diff -- <files> | grep -n -i -E '<same pattern>' | sed -E -e 's/"[^"]*"/"<redacted>"/g' -e "s/'[^']*'/'<redacted>'/g" -e 's/`[^`]*`/`<redacted>`/g' -e 's/([A-Za-z_][A-Za-z0-9_]*["'\'']?[[:space:]]*(:=|[:=])[[:space:]]*)[^"'\''`[:space:]][^"'\''`]*$/\1<redacted>/'
+  ```
+
+  The mask hides every quoted string and an unquoted value at the end of the
+  line. It is best-effort: treat a value that spans lines, or one that still
+  shows, as secret.
+- Search so that matches cannot print a secret assignment: exclude credential
+  and config files from content searches, or search them with file-list output
+  (`grep -l`, `git grep -l`) and then read those files filtered.
 - A secret that is committed in the change itself is a finding: name the file
-  and line and the kind of secret, and never repeat the value. Recommend
-  rotating it, because it stays in history even after the line is removed.
+  and line (print line numbers only, `grep -n ... | cut -d: -f1`) and the kind
+  of secret, and never repeat the value. Recommend rotating it, because it
+  stays in history even after the line is removed.
 
 ## Workflow
 
@@ -158,7 +181,9 @@ are empty:
 4. **Questions for the author**: items you could not settle.
 5. **Test coverage**: what the existing tests cover for this change, the gaps
    that matter, and the cases worth adding. Say that you did not run them; do
-   not claim that tests pass or fail without execution evidence.
+   not claim that tests pass or fail without execution evidence. When a
+   finding's class is caught by a standard analyzer or lint, suggest running
+   it (see the checklist).
 6. **Ruled out**: candidates a reader would likely suspect that you checked and
    dropped, one line each with the reason (for example, the guard in the
    caller). Skip it when there are none.
@@ -177,6 +202,10 @@ are empty:
   change, with both sides quoted.
 - **You disagree with a design choice that works**: that is not a defect. Raise
   it as a question at most.
+- **A program stops on bad configuration at startup** (an exception, a panic
+  or an exit with a clear message, before it serves): a reasonable choice, not
+  a defect. Crashing on untrusted input at runtime is a defect. See the
+  checklist.
 - **A finding rests on a framework or library behavior**: confirm it from the
   code or the documentation you can read, not from memory, or label it Likely.
 
