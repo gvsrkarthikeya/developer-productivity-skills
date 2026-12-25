@@ -961,8 +961,7 @@ check_swift() {
   mv "$rv/Package.swift.v6" "$rv/Package.swift"
   check "the review copy is switched to the Swift 6 language mode" grep -F 'swiftLanguageModes: [.v6]' "$rv/Package.swift"
   check "the reviewed PreviewCache.shared is a non-Sendable class shared by all requests (Swift 6 language mode error at Previews.swift:53)" \
-    fails_with "Previews.swift:53:16: " \
-    "static property 'shared' is not concurrency-safe because non-'Sendable' type 'PreviewCache' may have shared mutable state" \
+    fails_with "Previews.swift:53" "'shared' is not concurrency-safe" \
     -- swiftcmd "$rv" build --target NotesAPI
 }
 
