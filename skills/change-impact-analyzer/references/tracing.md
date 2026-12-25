@@ -58,7 +58,7 @@ Code that walks an object's fields changes its output when the fields change,
 without ever naming them: `Object.keys`, `for ... in`, spreading into another
 object, generic serializers, CSV and spreadsheet exporters, form and table
 builders, ORM mappings, schema generators. A rename shows up there as a changed
-column header, key or label.
+key, label or heading in the output.
 
 ## Uses that depend on the type or the spelled name
 
@@ -69,11 +69,12 @@ uses, and say for each one whether it still holds after the change.
 - **Format strings and casts.** A `printf`-style specifier must match the
   argument's type (`%d` for `int`, `%ld` for `long`, `%zu` for `size_t`), and a
   cast can silently narrow a wider type. A pure rename keeps them valid; a
-  type change may not. Check format tables and logging calls too.
+  type change may not. Check logging calls, and any table or macro that pairs
+  a member with its format, too.
 - **`offsetof` and stringizing macros.** `offsetof(struct point, x)` names the
   member, and a macro that uses `#field` or `field##_name` turns the member
-  name into a string or a new identifier. A rename can then change a column
-  header, a key or a lookup table entry.
+  name into a string or a new identifier. Tables or macros that map member
+  names to output then print the new name, and lookups by that name change.
 - **Templates and generics.** Template code that calls a member by name breaks
   only where it is instantiated. Specializations, overloads, trait or
   interface implementations and generic constraints can pick a different path
@@ -87,7 +88,7 @@ uses, and say for each one whether it still holds after the change.
   `call_user_func`, Java, Kotlin and .NET reflection (`getMethod`,
   `GetProperty`), and symbols or string keys that hold a member name. Search
   for the name as a string and as a symbol.
-- **Config files that name members.** Mapping files, column lists, YAML or
+- **Config files that name members.** Mapping files, field lists, YAML or
   JSON config, ORM mappings, templates and query strings can name a field as
   text. Search the non-code files for the old name.
 

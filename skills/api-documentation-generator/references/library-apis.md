@@ -61,13 +61,16 @@ apply where they fit.
 ## General language rules are not the library's promise
 
 A rule of the language or its standard library describes that type, not this
-API. For example, that appending to a `std::vector` may invalidate references
-into it says nothing about what a method returning `const std::vector<T>&`
-promises. If the header is silent, write "Lifetime: not stated". You may add
-what the source shows, labelled Implementation only, for example: "the
-returned reference points at an internal member that `insert` appends to, so
-`insert` can invalidate it in the current implementation". Never present it
-as a guarantee.
+API. For example, a function `const char *parser_error(const parser *p)`
+returns a pointer, and the C language says nothing about how long the text it
+points at stays valid. If the header is silent, write "Lifetime: not stated;
+ownership: not stated". You may add what the source shows, labelled
+Implementation only, for example: "the pointer refers to a buffer inside the
+parser that the next `parser_feed` call overwrites, and that `parser_free`
+releases". Never present it as a guarantee. The same holds for a
+`std::string_view` into an object, a borrowed slice in Rust whose lifetime the
+signature ties to `&self` but whose contents the docs do not describe, or a
+Python `memoryview` over an internal buffer.
 
 ## Output shape
 

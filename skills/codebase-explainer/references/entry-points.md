@@ -78,6 +78,11 @@ actually does over this list.
 
 - `main` packages, commonly under `cmd/<name>/`; `go.mod` for the module
   path and dependencies.
+- Routes are registered with `http.HandleFunc`, `mux.Handle` or
+  `mux.HandleFunc` on a `ServeMux`; since Go 1.22 a pattern can carry the
+  method, as in `"GET /items/{id}"`. Router libraries (chi, gorilla/mux, gin,
+  echo) register them with calls such as `r.Get(...)` or `r.Route(...)`, and
+  wrap handlers in middleware.
 
 ## Rust
 

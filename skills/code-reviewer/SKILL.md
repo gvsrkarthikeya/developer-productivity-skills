@@ -179,8 +179,8 @@ are empty:
   change, with both sides quoted.
 - **You disagree with a design choice that works**: that is not a defect. Raise
   it as a question at most.
-- **Fail-fast on startup configuration** (`expect` or a panic before the
-  service serves): acceptable, not a defect. Unwrapping untrusted request
+- **Fail-fast on startup configuration** (`expect` or a panic with a clear
+  message, before the service serves): acceptable, not a defect. Unwrapping untrusted request
   input is a defect. See the checklist.
 - **A finding rests on a framework or library behavior**: confirm it from the
   code or the documentation you can read, not from memory, or label it Likely.

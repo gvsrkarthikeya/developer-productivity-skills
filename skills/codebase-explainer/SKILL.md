@@ -91,7 +91,8 @@ exploring once you can answer with evidence.
    symbol, what it calls or renders, and where the result goes. At each hop,
    verify the definition and the reference by reading the code rather than
    assuming from names. For a web service or another long-running process,
-   also cover the points in Web services and runtime facts (below).
+   also cover the HTTP surface, runtime state, error responses and wire names
+   in [references/web-services.md](references/web-services.md).
 6. **Check tests and docs.** Tests often show intended behavior and
    usage; docs show what the authors believe. If docs and implementation
    disagree, report the discrepancy and trust the implementation.
@@ -141,7 +142,8 @@ whole-repository orientation, use this shape:
 4. **Block diagram**: the components and how data moves between them (see
    below).
 5. **Startup flow**: ordered steps from entry point to a running application.
-6. **HTTP surface and runtime facts**, for a web service (see below).
+6. **HTTP surface and runtime facts**, for a web service (see
+   [references/web-services.md](references/web-services.md)).
 7. **Requested flow(s)**: the traced path, one step per line with file and
    symbol.
 8. **Configuration dependencies**: names only, never values.
@@ -155,29 +157,6 @@ whole-repository orientation, use this shape:
 For a focused question (one feature or flow), lead with the answer, give the
 traced path, then the labels and limits, and end with the same diagram offer. Keep it brief enough to read in a
 minute or two; offer to go deeper on a part rather than dumping everything.
-
-### Web services and runtime facts
-
-When the project serves requests or runs as a long-lived process, newcomers
-need these facts first. Each one follows the evidence rules.
-
-- **HTTP surface.** List every route as method and path, taken from where the
-  routes are registered (route tables, controller annotations, router mounts,
-  framework extensions), with any global prefix. Say which routes skip
-  authentication or use a different check. For a large API, group the routes
-  and give the count.
-- **Runtime state.** Say where state lives (process memory, a file, a
-  database, a cache), how concurrent access to it is synchronised (a lock, a
-  mutex, an actor, a transaction, or nothing), and whether it survives a
-  restart. In-memory state is lost when the process stops; say so.
-- **Errors to responses.** Say how a thrown or returned error becomes a
-  response: the framework error middleware, exception handlers or status
-  pages, which errors map to which status, and the error body shape. Label
-  framework defaults as such.
-- **Wire names.** Say how serialization maps wire names to fields where they
-  differ, for example `@SerialName`, `@JsonProperty`, Go `json:"..."` tags,
-  serde `rename`, `[JsonPropertyName]` or Swift `CodingKeys`. Give defaults,
-  and how unknown keys are handled when the code shows it.
 
 ### Block diagram
 

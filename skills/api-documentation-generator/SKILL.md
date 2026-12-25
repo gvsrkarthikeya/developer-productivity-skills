@@ -44,9 +44,9 @@ in one question:
 If your environment provides a tool for asking the user a question and tells
 you to use it rather than asking in text, ask through that tool. If you cannot
 get an answer (for example, the request comes from an automated run), produce
-Markdown in the answer, save nothing, and say which choice you made and that
-the other format is available. Do the investigation (steps 1 to 6) while you
-wait if that helps; the questions only gate the output.
+Markdown in the answer, save nothing, and say which choice you made; for an
+HTTP API, also say that OpenAPI is available. Do the investigation (steps 1
+to 6) while you wait if that helps; the questions only gate the output.
 
 When you do save a file, use the environment's file-editing tools rather than
 shell redirection or heredocs, which often need a separate approval.
@@ -85,8 +85,8 @@ Decide from the code what the project exposes before you document it:
   in step 6. The format question, the safety rules and the labels still
   apply.
 - **Both**: document the part the user asked about. If the request does not
-  say, ask in the same question as format and saving, and keep the two in
-  separate sections.
+  say, ask in the same question as format and saving. If you cannot get an
+  answer, document both. Either way, keep the two in separate sections.
 - **Neither**: say so, say what you found instead (a command-line tool, a
   batch job, scripts), and do not invent an API.
 
