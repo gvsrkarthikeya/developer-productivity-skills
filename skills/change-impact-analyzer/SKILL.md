@@ -78,7 +78,11 @@ changed part can reach is either traced or named as a gap.
    dependency injection, config-driven loading, reflection over fields
    (`Object.keys`, serializers, CSV and form builders), HTTP and JSON consumers
    that never import the code, other packages in a monorepo, generated code,
-   docs and contracts.
+   docs and contracts. After a rename or a type change, also check the uses
+   that depend on the type or the spelled name (format strings and casts,
+   `offsetof` and stringizing macros, templates and generics, serialization
+   attributes and tags, reflection and dispatch by name, config files that
+   name members) and say whether each still holds.
 5. **Find the tests.** List the tests that exercise the changed part and say,
    for each, whether it will fail, keep passing, or pass while hiding the
    change (for example because it replaces the dependency with a stub). Name

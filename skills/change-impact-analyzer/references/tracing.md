@@ -12,6 +12,7 @@ checked.
 - String-keyed and injected references
 - Config-driven wiring
 - Reflection over fields
+- Uses that depend on the type or the spelled name
 - Consumers across a boundary
 - Monorepos and packages
 - Docs, contracts and generated code
@@ -58,6 +59,37 @@ without ever naming them: `Object.keys`, `for ... in`, spreading into another
 object, generic serializers, CSV and spreadsheet exporters, form and table
 builders, ORM mappings, schema generators. A rename shows up there as a changed
 column header, key or label.
+
+## Uses that depend on the type or the spelled name
+
+After a rename or a type change, some code still compiles but depends on the
+exact type, or on the name as text. Check each kind below that the codebase
+uses, and say for each one whether it still holds after the change.
+
+- **Format strings and casts.** A `printf`-style specifier must match the
+  argument's type (`%d` for `int`, `%ld` for `long`, `%zu` for `size_t`), and a
+  cast can silently narrow a wider type. A pure rename keeps them valid; a
+  type change may not. Check format tables and logging calls too.
+- **`offsetof` and stringizing macros.** `offsetof(struct point, x)` names the
+  member, and a macro that uses `#field` or `field##_name` turns the member
+  name into a string or a new identifier. A rename can then change a column
+  header, a key or a lookup table entry.
+- **Templates and generics.** Template code that calls a member by name breaks
+  only where it is instantiated. Specializations, overloads, trait or
+  interface implementations and generic constraints can pick a different path
+  or stop compiling after a type change.
+- **Serialization attributes and tags.** `@SerialName`, `@JsonProperty`, Go
+  `json:"..."` tags, serde `rename`, `[JsonPropertyName]`, Swift `CodingKeys`.
+  With an explicit wire name, a field rename leaves the wire format unchanged.
+  Without one, the wire name changes with the field. Say which applies.
+- **Reflection and dynamic dispatch by name.** Ruby `send`, `public_send` and
+  `respond_to?`, Python `getattr` and `setattr`, PHP `$obj->$name` and
+  `call_user_func`, Java, Kotlin and .NET reflection (`getMethod`,
+  `GetProperty`), and symbols or string keys that hold a member name. Search
+  for the name as a string and as a symbol.
+- **Config files that name members.** Mapping files, column lists, YAML or
+  JSON config, ORM mappings, templates and query strings can name a field as
+  text. Search the non-code files for the old name.
 
 ## Consumers across a boundary
 

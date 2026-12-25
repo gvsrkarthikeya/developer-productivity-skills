@@ -158,7 +158,9 @@ are empty:
 4. **Questions for the author**: items you could not settle.
 5. **Test coverage**: what the existing tests cover for this change, the gaps
    that matter, and the cases worth adding. Say that you did not run them; do
-   not claim that tests pass or fail without execution evidence.
+   not claim that tests pass or fail without execution evidence. When a
+   finding's class is caught by a standard analyzer or lint, suggest running
+   it (see the checklist).
 6. **Ruled out**: candidates a reader would likely suspect that you checked and
    dropped, one line each with the reason (for example, the guard in the
    caller). Skip it when there are none.
@@ -177,6 +179,9 @@ are empty:
   change, with both sides quoted.
 - **You disagree with a design choice that works**: that is not a defect. Raise
   it as a question at most.
+- **Fail-fast on startup configuration** (`expect` or a panic before the
+  service serves): acceptable, not a defect. Unwrapping untrusted request
+  input is a defect. See the checklist.
 - **A finding rests on a framework or library behavior**: confirm it from the
   code or the documentation you can read, not from memory, or label it Likely.
 

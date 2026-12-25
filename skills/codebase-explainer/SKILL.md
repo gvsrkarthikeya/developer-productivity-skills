@@ -78,7 +78,9 @@ exploring once you can answer with evidence.
    (`package.json`, `pyproject.toml`, `pom.xml`, `build.gradle`, `go.mod`,
    `Cargo.toml`, `*.csproj`, framework config files) and confirm against
    actual source. A dependency listed but never imported is not proof the
-   framework is used.
+   framework is used. Say whether a lockfile is committed (`package-lock.json`,
+   `poetry.lock`, `go.sum`, `Cargo.lock`, `composer.lock`, `Gemfile.lock`,
+   `Package.resolved`) and whether dependency versions are pinned or ranges.
 3. **Find the entry points.** See
    [references/entry-points.md](references/entry-points.md) for where to look
    by ecosystem. Confirm the entry point from the manifest or config that
@@ -88,7 +90,8 @@ exploring once you can answer with evidence.
 5. **Trace the requested flow.** Follow the chain step by step: the starting
    symbol, what it calls or renders, and where the result goes. At each hop,
    verify the definition and the reference by reading the code rather than
-   assuming from names.
+   assuming from names. For a web service or another long-running process,
+   also cover the points in Web services and runtime facts (below).
 6. **Check tests and docs.** Tests often show intended behavior and
    usage; docs show what the authors believe. If docs and implementation
    disagree, report the discrepancy and trust the implementation.
@@ -132,24 +135,49 @@ Match the structure to the question and omit sections that add nothing. For a
 whole-repository orientation, use this shape:
 
 1. **Overview**: what the project appears to be and does, in a few sentences.
-2. **Technologies**: each with the evidence that identifies it.
+2. **Technologies**: each with the evidence that identifies it, plus the
+   lockfile and whether versions are pinned.
 3. **Structure**: key directories and modules and what they do.
 4. **Block diagram**: the components and how data moves between them (see
    below).
 5. **Startup flow**: ordered steps from entry point to a running application.
-6. **Requested flow(s)**: the traced path, one step per line with file and
+6. **HTTP surface and runtime facts**, for a web service (see below).
+7. **Requested flow(s)**: the traced path, one step per line with file and
    symbol.
-7. **Configuration dependencies**: names only, never values.
-8. **Doc and implementation discrepancies**, if any.
-9. **Facts, inferences, unknowns**: the claims that are not fully confirmed.
-10. **Not inspected**: areas you skipped or could not reach.
-11. **Diagram offer**: one closing question, for example "Want this diagram as
+8. **Configuration dependencies**: names only, never values.
+9. **Doc and implementation discrepancies**, if any.
+10. **Facts, inferences, unknowns**: the claims that are not fully confirmed.
+11. **Not inspected**: areas you skipped or could not reach.
+12. **Diagram offer**: one closing question, for example "Want this diagram as
     a graphical Mermaid page you can open in a browser?", asked through the
     environment's question tool if it has one (see workflow step 10).
 
 For a focused question (one feature or flow), lead with the answer, give the
 traced path, then the labels and limits, and end with the same diagram offer. Keep it brief enough to read in a
 minute or two; offer to go deeper on a part rather than dumping everything.
+
+### Web services and runtime facts
+
+When the project serves requests or runs as a long-lived process, newcomers
+need these facts first. Each one follows the evidence rules.
+
+- **HTTP surface.** List every route as method and path, taken from where the
+  routes are registered (route tables, controller annotations, router mounts,
+  framework extensions), with any global prefix. Say which routes skip
+  authentication or use a different check. For a large API, group the routes
+  and give the count.
+- **Runtime state.** Say where state lives (process memory, a file, a
+  database, a cache), how concurrent access to it is synchronised (a lock, a
+  mutex, an actor, a transaction, or nothing), and whether it survives a
+  restart. In-memory state is lost when the process stops; say so.
+- **Errors to responses.** Say how a thrown or returned error becomes a
+  response: the framework error middleware, exception handlers or status
+  pages, which errors map to which status, and the error body shape. Label
+  framework defaults as such.
+- **Wire names.** Say how serialization maps wire names to fields where they
+  differ, for example `@SerialName`, `@JsonProperty`, Go `json:"..."` tags,
+  serde `rename`, `[JsonPropertyName]` or Swift `CodingKeys`. Give defaults,
+  and how unknown keys are handled when the code shows it.
 
 ### Block diagram
 
