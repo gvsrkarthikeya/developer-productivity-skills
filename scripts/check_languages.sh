@@ -11,7 +11,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LANGUAGES="c cpp csharp go rust kotlin php"
+LANGUAGES="c cpp csharp go rust kotlin php swift"
 
 case "${1:-}" in
   "")
@@ -843,6 +843,127 @@ check_php() {
     php "$WORK/php-guard.php" "$rv" status
   check "the reviewed byRequester binds the email as a parameter (control)" \
     php "$WORK/php-guard.php" "$rv" lookalike
+}
+
+# swiftcmd <dir> <swift subcommand> <arguments...>: runs SwiftPM in <dir> with
+# its build, configuration and temporary files inside the work dir. The
+# package cache is the caller's SWIFTPM_CACHE_DIR when set (so CI can reuse
+# it), else in the work dir.
+swiftcmd() {
+  local dir="$1" sub="$2"
+  shift 2
+  mkdir -p "$WORK/swift-tmp"
+  (cd "$dir" && env TMPDIR="$WORK/swift-tmp" swift "$sub" --scratch-path "$dir/.build" \
+    --cache-path "${SWIFTPM_CACHE_DIR:-$WORK/swiftpm-cache}" --config-path "$WORK/swiftpm-config" \
+    --security-path "$WORK/swiftpm-security" "$@")
+}
+
+# swift_tests_pass <dir> <pattern>... -- <swift test arguments...>: the tests
+# must pass, at least one must run, and the output must contain every pattern.
+swift_tests_pass() {
+  local dir="$1" out="$WORK/swift.log" pattern patterns=()
+  shift
+  while [ "$1" != "--" ]; do
+    patterns+=("$1")
+    shift
+  done
+  shift
+  if ! swiftcmd "$dir" test "$@" >"$out" 2>&1; then
+    grep -E 'GUARD|error|Fatal' "$out" | head -30
+    tail -5 "$out"
+    return 1
+  fi
+  grep -E '^GUARD|Executed [0-9]+ tests?' "$out" | sort -u || true
+  grep -Eq 'Executed [1-9][0-9]* tests?, with 0 failures' "$out" || { echo "no test ran"; return 1; }
+  for pattern in ${patterns[@]+"${patterns[@]}"}; do
+    grep -qF -- "$pattern" "$out" || { echo "output lacks '$pattern'"; return 1; }
+  done
+}
+
+check_swift() {
+  local fx="$F/swift-notes-api"
+  need swift git || return 0
+  # Stale local build outputs are never used; every build starts from source.
+  rm -rf "$fx/.build" "$fx/.swiftpm"
+  local rv="$WORK/swift-review"
+  cp -R "$fx" "$rv"
+
+  check "swift-notes-api unit tests (swift test, first run downloads the packages)" swift_tests_pass "$fx" --
+  [ -d "$fx/.build" ] || return 0
+
+  # The guard writes to stderr, which is not buffered, so its lines survive a crash.
+  printf '%s\n' '@testable import NotesAPI' 'import NotesCore' 'import XCTVapor' \
+    'final class GuardBug: XCTestCase {' \
+    '    func testSearchQueries() async throws {' \
+    '        let app = try await Application.make(.testing)' \
+    '        let store = try NoteStore()' \
+    '        _ = try await store.create(title: "Trip", body: "book the train", tags: ["travel"], pinned: false)' \
+    '        try configure(app, settings: Settings(apiKey: "k"), store: store)' \
+    '        for uri in ["notes/search?q=train", "notes/search?tag=travel&q=", "notes/search?tag=travel"] {' \
+    '            FileHandle.standardError.write(Data("GUARD GET /\(uri) ...\n".utf8))' \
+    '            let res = try await app.sendRequest(.GET, uri, headers: ["X-Api-Key": "k"])' \
+    '            FileHandle.standardError.write(Data("GUARD GET /\(uri) -> \(res.status.code) \(res.body.string)\n".utf8))' \
+    '        }' \
+    '        try await app.asyncShutdown()' \
+    '    }' \
+    '}' >"$fx/Tests/NotesAPITests/GuardBug.swift"
+  check "GET /notes/search without q crashes the whole server: force-unwrap of the q query value in Sources/NotesAPI/SearchRoutes.swift:28" \
+    fails_with "GUARD GET /notes/search?q=train -> 200" "GUARD GET /notes/search?tag=travel&q= -> 200" \
+    "GUARD GET /notes/search?tag=travel ..." \
+    "SearchRoutes.swift:28: Fatal error: Unexpectedly found nil while unwrapping an Optional value" \
+    -- swiftcmd "$fx" test --filter GuardBug
+
+  # git apply silently does nothing inside an enclosing repo, so check a new file appeared.
+  check "review/changes.patch applies and its tests pass (swift test)" bash -c "
+    $(declare -f swiftcmd swift_tests_pass); WORK='$WORK'
+    cd '$rv' && git apply --check review/changes.patch && git apply review/changes.patch &&
+    { [ -f Sources/NotesAPI/Previews.swift ] || { echo 'patch did not apply: Previews.swift is missing'; exit 1; }; } &&
+    swift_tests_pass '$rv' PreviewTests --"
+
+  printf '%s\n' '@testable import NotesAPI' 'import NotesCore' 'import XCTVapor' \
+    'final class GuardReview: XCTestCase {' \
+    '    func testRendererAfterRelease() {' \
+    '        weak var released: PreviewRenderer?' \
+    '        do {' \
+    '            let renderer = PreviewRenderer()' \
+    '            let preview = renderer.render(Note(id: 1, title: "t", body: "see https://example.com"), maxLines: 20)' \
+    '            XCTAssertEqual(preview.links, ["https://example.com"])' \
+    '            released = renderer' \
+    '        }' \
+    '        print("GUARD PreviewRenderer after its last strong reference is gone: \(released == nil ? "deallocated" : "still alive")")' \
+    '        XCTAssertNotNil(released)' \
+    '    }' \
+    '    func testLinesQuery() async throws {' \
+    '        let app = try await Application.make(.testing)' \
+    '        let store = try NoteStore()' \
+    '        _ = try await store.create(title: "t", body: (1...30).map { "line \($0)" }.joined(separator: "\n"), tags: [], pinned: false)' \
+    '        try configure(app, settings: Settings(apiKey: "k"), store: store)' \
+    '        var out: [String] = []' \
+    '        for query in ["", "?lines=3", "?lines=abc", "?lines=0"] {' \
+    '            let res = try await app.sendRequest(.GET, "notes/1/preview\(query)", headers: ["X-Api-Key": "k"])' \
+    '            let paragraphs = res.body.string.components(separatedBy: "<p>").count - 1' \
+    '            out.append("\(res.status.code) \(paragraphs)")' \
+    '            print("GUARD GET /notes/1/preview\(query) -> \(res.status.code), \(paragraphs) lines")' \
+    '        }' \
+    '        try await app.asyncShutdown()' \
+    '        XCTAssertEqual(out, ["200 20", "200 3", "200 20", "400 0"])' \
+    '    }' \
+    '}' >"$rv/Tests/NotesAPITests/GuardReview.swift"
+  check "the reviewed PreviewRenderer is never deallocated: its formatter's onLink closure captures self strongly (Previews.swift:38-39)" \
+    swift_tests_pass "$rv" "GUARD PreviewRenderer after its last strong reference is gone: still alive" -- \
+    --filter GuardReview.testRendererAfterRelease
+  check "the reviewed if let on ?lines= falls back to 20 lines when it is missing or not a number (control)" \
+    swift_tests_pass "$rv" -- --filter GuardReview.testLinesQuery
+
+  # The package uses the Swift 5 language mode, which does not report this;
+  # the Swift 6 mode turns the data-race check into an error.
+  sed 's/swiftLanguageModes: \[\.v5\]/swiftLanguageModes: [.v6]/' "$rv/Package.swift" >"$rv/Package.swift.v6"
+  mv "$rv/Package.swift.v6" "$rv/Package.swift"
+  check "the review copy is switched to the Swift 6 language mode" grep -F 'swiftLanguageModes: [.v6]' "$rv/Package.swift"
+  check "the reviewed PreviewCache.shared is a non-Sendable class shared by all requests (Swift 6 language mode error at Previews.swift:53)" \
+    fails_with "Previews.swift:53:16: " \
+    "static property 'shared' is not concurrency-safe because non-'Sendable' type 'PreviewCache' may have shared mutable state" \
+    -- swiftcmd "$rv" build --target NotesAPI
 }
 
 run_language() {
