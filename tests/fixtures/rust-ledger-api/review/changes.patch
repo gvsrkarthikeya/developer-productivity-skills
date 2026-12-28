@@ -1,0 +1,213 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 58904ad..ef523b9 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -17,7 +17,7 @@ path = "src/main.rs"
+ axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+ serde = { version = "1", features = ["derive"] }
+ serde_json = "1"
+-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
++tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "time"] }
+ 
+ [dev-dependencies]
+ http-body-util = "0.1"
+diff --git a/src/api.rs b/src/api.rs
+index 7c1644b..50aa1ee 100644
+--- a/src/api.rs
++++ b/src/api.rs
+@@ -1,7 +1,8 @@
++use std::collections::HashMap;
+ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+ 
+ use axum::extract::rejection::JsonRejection;
+-use axum::extract::{Path, State};
++use axum::extract::{Path, Query, State};
+ use axum::http::{header, HeaderMap, StatusCode};
+ use axum::response::{IntoResponse, Response};
+ use axum::routing::{get, post};
+@@ -46,6 +47,7 @@ pub fn router(state: AppState) -> Router {
+         .route("/accounts/{id}", get(get_account))
+         .route("/accounts/{id}/deposits", post(deposit))
+         .route("/accounts/{id}/withdrawals", post(withdraw))
++        .route("/accounts/{id}/entries", get(entries))
+         .with_state(state)
+ }
+ 
+@@ -237,6 +239,20 @@ async fn withdraw(
+     Ok(Json(MovementView { account: account.into(), entry: (&entry).into() }))
+ }
+ 
++/// The most recent entries of an account, newest first. `?limit=` defaults to 20.
++async fn entries(
++    State(state): State<AppState>,
++    headers: HeaderMap,
++    Path(id): Path<String>,
++    Query(params): Query<HashMap<String, String>>,
++) -> Result<Json<Vec<EntryView>>, ApiError> {
++    state.authorize(&headers)?;
++    let limit: usize = params.get("limit").map(|v| v.parse().unwrap()).unwrap_or(20);
++    let ledger = state.ledger();
++    let entries = ledger.entries(&id).ok_or(ApiError::NotFound)?;
++    Ok(Json(entries.iter().rev().take(limit).map(EntryView::from).collect()))
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -316,4 +332,22 @@ mod tests {
+         let (status, body) = call(&app, "GET", "/limits", None, "").await;
+         assert_eq!((status, body["max_withdrawal"].as_str()), (StatusCode::OK, Some("250.00")));
+     }
++
++    #[tokio::test]
++    async fn lists_the_latest_entries_first() {
++        let app = app();
++        call(&app, "POST", "/accounts", Some(KEY), r#"{"owner": "Ada"}"#).await;
++        for amount in ["10.00", "20.00", "30.00"] {
++            let body = format!(r#"{{"amount": "{amount}"}}"#);
++            call(&app, "POST", "/accounts/ACC-0001/deposits", Some(KEY), &body).await;
++        }
++        let (status, body) = call(&app, "GET", "/accounts/ACC-0001/entries?limit=2", Some(KEY), "").await;
++        assert_eq!(status, StatusCode::OK);
++        assert_eq!(body.as_array().unwrap().len(), 2);
++        assert_eq!(body[0]["amount"], "30.00");
++        let (_, body) = call(&app, "GET", "/accounts/ACC-0001/entries", Some(KEY), "").await;
++        assert_eq!(body.as_array().unwrap().len(), 3);
++        let (status, _) = call(&app, "GET", "/accounts/ACC-0009/entries", Some(KEY), "").await;
++        assert_eq!(status, StatusCode::NOT_FOUND);
++    }
+ }
+diff --git a/src/lib.rs b/src/lib.rs
+index 0c8fa2b..b69481a 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -2,3 +2,4 @@ pub mod api;
+ pub mod config;
+ pub mod ledger;
+ pub mod money;
++pub mod snapshot;
+diff --git a/src/main.rs b/src/main.rs
+index 08b7218..ebc7c80 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1,6 +1,9 @@
++use std::future::IntoFuture;
++
+ use ledger_api::api::{self, AppState};
+ use ledger_api::config::Config;
+ use ledger_api::ledger::Ledger;
++use ledger_api::snapshot::{self, SnapshotSettings};
+ 
+ #[tokio::main]
+ async fn main() {
+@@ -12,6 +15,7 @@ async fn main() {
+             std::process::exit(2);
+         }
+     };
++    let snapshots = SnapshotSettings::from_env();
+     let listener = match tokio::net::TcpListener::bind(&config.listen).await {
+         Ok(listener) => listener,
+         Err(e) => {
+@@ -22,7 +26,18 @@ async fn main() {
+     let state = AppState::new(Ledger::new(config.minimum_balance_cents), config);
+     println!("ledgerd listening on {}", state.config.listen);
+ 
+-    if let Err(e) = axum::serve(listener, api::router(state)).await {
++    let ledger = state.ledger.clone();
++    let server = axum::serve(listener, api::router(state)).into_future();
++    let result = match snapshots {
++        Some(settings) => {
++            tokio::select! {
++                result = server => result,
++                _ = snapshot::run(ledger, settings) => Ok(()),
++            }
++        }
++        None => server.await,
++    };
++    if let Err(e) = result {
+         eprintln!("ledgerd: {e}");
+         std::process::exit(1);
+     }
+diff --git a/src/snapshot.rs b/src/snapshot.rs
+new file mode 100644
+index 0000000..57541f2
+--- /dev/null
++++ b/src/snapshot.rs
+@@ -0,0 +1,77 @@
++use std::path::{Path, PathBuf};
++use std::sync::{Arc, Mutex, PoisonError};
++use std::time::Duration;
++
++use crate::ledger::Ledger;
++
++/// Where and how often the balances are written to disk.
++pub struct SnapshotSettings {
++    pub dir: PathBuf,
++    pub every: Duration,
++}
++
++impl SnapshotSettings {
++    /// Reads LEDGER_SNAPSHOT_DIR and LEDGER_SNAPSHOT_SECS (default 60).
++    /// Returns None when LEDGER_SNAPSHOT_DIR is not set.
++    pub fn from_env() -> Option<SnapshotSettings> {
++        let dir = PathBuf::from(std::env::var_os("LEDGER_SNAPSHOT_DIR")?);
++        let secs = match std::env::var("LEDGER_SNAPSHOT_SECS") {
++            Ok(value) => value
++                .parse::<u64>()
++                .expect("LEDGER_SNAPSHOT_SECS must be a whole number of seconds"),
++            Err(_) => 60,
++        };
++        Some(SnapshotSettings {
++            dir,
++            every: Duration::from_secs(secs.max(1)),
++        })
++    }
++}
++
++/// Writes every account with its balance to `path` as JSON and returns the
++/// number of accounts written.
++pub async fn write(ledger: &Mutex<Ledger>, path: &Path) -> std::io::Result<usize> {
++    let ledger = ledger.lock().unwrap_or_else(PoisonError::into_inner);
++    let accounts = ledger.accounts();
++    let body = serde_json::to_vec_pretty(&accounts)?;
++    tokio::fs::write(path, body).await?;
++    Ok(accounts.len())
++}
++
++/// Writes a snapshot to `<dir>/ledger-snapshot.json` at a fixed interval.
++pub async fn run(ledger: Arc<Mutex<Ledger>>, settings: SnapshotSettings) {
++    let path = settings.dir.join("ledger-snapshot.json");
++    let mut ticker = tokio::time::interval(settings.every);
++    loop {
++        ticker.tick().await;
++        match write(&ledger, &path).await {
++            Ok(count) => println!("ledgerd: snapshot of {count} accounts written to {}", path.display()),
++            Err(e) => eprintln!("ledgerd: snapshot failed: {e}"),
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[tokio::test]
++    async fn writes_every_account() {
++        let mut ledger = Ledger::new(0);
++        let id = ledger.open("Ada").id;
++        ledger.deposit(&id, 4_200).unwrap();
++        ledger.open("Lin");
++        let ledger = Mutex::new(ledger);
++
++        let dir = std::env::temp_dir().join(format!("ledger-snapshot-test-{}", std::process::id()));
++        std::fs::create_dir_all(&dir).unwrap();
++        let path = dir.join("ledger-snapshot.json");
++        assert_eq!(write(&ledger, &path).await.unwrap(), 2);
++
++        let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
++        assert_eq!(saved[0]["id"], "ACC-0001");
++        assert_eq!(saved[0]["balance_cents"], 4200);
++        assert_eq!(saved[1]["owner"], "Lin");
++        std::fs::remove_dir_all(&dir).unwrap();
++    }
++}

@@ -12,6 +12,7 @@ change could break, and report only what you can validate.
 - Performance
 - Maintainability
 - Test coverage
+- Analyzers and lints
 - Before you report
 
 ## Functional correctness and logic
@@ -24,6 +25,9 @@ change could break, and report only what you can validate.
   can never run, a missing `else`, a `switch` without a default for a new value.
 - State and ordering: a value read before it is set, a stale copy, a mutation
   that other callers see, work that depends on the order of async operations.
+- Concurrency: shared state changed without a lock, a check-then-act race, a
+  lock held while the code waits (an `await`, a suspending call, a blocking
+  I/O call), locks taken in different orders.
 - Types and units: string against number, seconds against milliseconds, time
   zones, rounding of money, integer overflow.
 - Callers: does every caller still work after a signature, default, return
@@ -42,6 +46,13 @@ change could break, and report only what you can validate.
   does the message leak internals?
 - Only report missing handling when you have shown that the failure can happen
   and what the consequence is. A language or framework may already handle it.
+- Failing fast once at startup is not a defect. A program that checks its
+  configuration before it starts serving and stops with a clear message (an
+  exception during boot, `log.Fatal`, `sys.exit`, a panic in `main`) is making
+  a reasonable choice. Crashing on untrusted input at runtime is different: if
+  a request body, a query parameter or a queued message can make the code
+  throw or panic unhandled, it can take down the process or the worker, and
+  that is a finding.
 
 ## Security
 
@@ -86,6 +97,22 @@ cause a mistake. Style, taste and formatting are not findings.
 - Which risky paths are untested: the boundary, the error path, the new branch?
 - Suggest the specific cases, with inputs and expected results.
 - Do not say that tests pass or fail unless you ran them.
+
+## Analyzers and lints
+
+When a finding belongs to a class that a standard analyzer or lint catches,
+suggest running it as part of verification, next to the test you propose. Say
+that you did not run it. For example:
+
+- Rust: `cargo clippy`.
+- Go: `go vet`, and `go test -race` for data races.
+- C and C++: compiler warnings (`-Wall -Wextra`) and sanitizers
+  (`-fsanitize=address,undefined`, or `-fsanitize=thread` for races).
+- Java: Error Prone or SpotBugs.
+- Swift: strict concurrency checking, and the Thread Sanitizer.
+- PHP: PHPStan or Psalm.
+- Others: the compiler's nullable and analyzer warnings in .NET and Kotlin,
+  mypy or ruff for Python, `tsc --strict` or ESLint for TypeScript.
 
 ## Before you report
 

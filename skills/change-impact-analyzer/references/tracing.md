@@ -12,6 +12,7 @@ checked.
 - String-keyed and injected references
 - Config-driven wiring
 - Reflection over fields
+- Uses that depend on the type or the spelled name
 - Consumers across a boundary
 - Monorepos and packages
 - Docs, contracts and generated code
@@ -57,7 +58,41 @@ Code that walks an object's fields changes its output when the fields change,
 without ever naming them: `Object.keys`, `for ... in`, spreading into another
 object, generic serializers, CSV and spreadsheet exporters, form and table
 builders, ORM mappings, schema generators. A rename shows up there as a changed
-column header, key or label.
+key, label or heading in the output.
+
+## Uses that depend on the type or the spelled name
+
+After a rename or a type change, some code still compiles, or fails only in
+one place, because it depends on the exact type or on the name as text. Check
+each kind below that the codebase uses, and give each a verdict: still holds,
+breaks, or changes behaviour.
+
+- **Formatting and conversions.** Format specifiers, width and precision in
+  string interpolation, numeric conversions and casts, and database column
+  types can assume a type. Check logging and formatting helpers the value
+  passes through.
+- **Names turned into text.** Some code turns an identifier into a string:
+  C# `nameof`, Python `__name__`, Kotlin property references, enum names
+  written to output, and preprocessor macros that stringize or paste names.
+  That text follows the rename, so anything that displays, stores or compares
+  it changes too.
+- **Templates and generics.** Template code that calls a member by name breaks
+  only where it is instantiated. Specializations, overloads, trait or
+  interface implementations and generic constraints can pick a different path
+  or stop compiling after a type change.
+- **Serialization attributes and tags.** `@SerialName`, `@JsonProperty`, Go
+  `json:"..."` tags, serde `rename`, `[JsonPropertyName]`, Swift `CodingKeys`.
+  With an explicit wire name, a field rename leaves the wire format unchanged.
+  Without one, the wire name changes with the field. Say which applies.
+- **Reflection and dynamic dispatch by name.** Ruby `send`, `public_send` and
+  `respond_to?`, Python `getattr` and `setattr`, PHP `$obj->$name` and
+  `call_user_func`, Java, Kotlin and .NET reflection (`getMethod`,
+  `GetProperty`), and symbols or string keys that hold a member name. Search
+  for the name as a string and as a symbol.
+- **Names written as plain text.** Routing files, view templates, query
+  strings, translation keys, fixtures, docs and other non-code files can
+  spell a name. Search them for the old name, and say for each match whether
+  it should follow the rename or stay as it is.
 
 ## Consumers across a boundary
 

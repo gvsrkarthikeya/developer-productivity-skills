@@ -1,0 +1,167 @@
+diff --git a/Sources/NotesAPI/Configure.swift b/Sources/NotesAPI/Configure.swift
+index 8c8a47e..301e856 100644
+--- a/Sources/NotesAPI/Configure.swift
++++ b/Sources/NotesAPI/Configure.swift
+@@ -16,6 +16,7 @@ public func configure(_ app: Application, settings: Settings, store: NoteStore)
+     let protected = app.grouped(APIKeyMiddleware(key: settings.apiKey))
+     try protected.register(collection: NoteRoutes(store: store))
+     try protected.register(collection: SearchRoutes(store: store))
++    try protected.register(collection: PreviewRoutes(store: store))
+ }
+ 
+ struct APIKeyMiddleware: AsyncMiddleware {
+diff --git a/Sources/NotesAPI/Previews.swift b/Sources/NotesAPI/Previews.swift
+new file mode 100644
+index 0000000..d2505a0
+--- /dev/null
++++ b/Sources/NotesAPI/Previews.swift
+@@ -0,0 +1,96 @@
++import Foundation
++import NotesCore
++import Vapor
++
++struct NotePreview: Content {
++    let id: Int
++    let revision: Int
++    let html: String
++    let links: [String]
++}
++
++/// Turns one line of note text into HTML and links web addresses.
++final class LineFormatter {
++    var onLink: ((String) -> Void)?
++
++    func format(_ line: Substring) -> String {
++        line.split(separator: " ", omittingEmptySubsequences: false).map { word in
++            let text = escape(word)
++            guard word.hasPrefix("https://") || word.hasPrefix("http://") else { return text }
++            onLink?(String(word))
++            return "<a href=\"\(text)\">\(text)</a>"
++        }.joined(separator: " ")
++    }
++
++    private func escape(_ text: Substring) -> String {
++        text.replacingOccurrences(of: "&", with: "&amp;")
++            .replacingOccurrences(of: "<", with: "&lt;")
++            .replacingOccurrences(of: ">", with: "&gt;")
++            .replacingOccurrences(of: "\"", with: "&quot;")
++    }
++}
++
++final class PreviewRenderer {
++    private let formatter = LineFormatter()
++    private var links: [String] = []
++
++    init() {
++        formatter.onLink = { url in
++            self.links.append(url)
++        }
++    }
++
++    func render(_ note: Note, maxLines: Int) -> NotePreview {
++        links = []
++        let lines = note.body.split(separator: "\n", omittingEmptySubsequences: false).prefix(maxLines)
++        let html = lines.map { "<p>\(formatter.format($0))</p>" }.joined()
++        return NotePreview(id: note.id, revision: note.revision, html: html, links: links)
++    }
++}
++
++/// Keeps the last preview of each note so unchanged notes are not rendered again.
++final class PreviewCache {
++    static let shared = PreviewCache()
++
++    private struct Key: Hashable {
++        let id: Int
++        let lines: Int
++    }
++
++    private var entries: [Key: NotePreview] = [:]
++
++    func preview(for note: Note, maxLines: Int, render: () -> NotePreview) -> NotePreview {
++        let key = Key(id: note.id, lines: maxLines)
++        if let cached = entries[key], cached.revision == note.revision {
++            return cached
++        }
++        let fresh = render()
++        entries[key] = fresh
++        return fresh
++    }
++}
++
++struct PreviewRoutes: RouteCollection {
++    let store: NoteStore
++
++    func boot(routes: any RoutesBuilder) throws {
++        routes.get("notes", ":id", "preview", use: preview)
++    }
++
++    @Sendable func preview(req: Request) async throws -> NotePreview {
++        guard let id = req.parameters.get("id", as: Int.self), let note = await store.get(id) else {
++            throw Abort(.notFound, reason: "note not found")
++        }
++        var maxLines = 20
++        if let requested = req.query[Int.self, at: "lines"] {
++            guard (1...200).contains(requested) else {
++                throw Abort(.badRequest, reason: "lines must be between 1 and 200")
++            }
++            maxLines = requested
++        }
++        let lines = maxLines
++        return PreviewCache.shared.preview(for: note, maxLines: lines) {
++            PreviewRenderer().render(note, maxLines: lines)
++        }
++    }
++}
+diff --git a/Tests/NotesAPITests/PreviewTests.swift b/Tests/NotesAPITests/PreviewTests.swift
+new file mode 100644
+index 0000000..cc67bd0
+--- /dev/null
++++ b/Tests/NotesAPITests/PreviewTests.swift
+@@ -0,0 +1,47 @@
++@testable import NotesAPI
++import NotesCore
++import XCTVapor
++
++final class PreviewTests: XCTestCase {
++    var app: Application!
++    let key: HTTPHeaders = ["X-Api-Key": "test-key"]
++
++    override func setUp() async throws {
++        app = try await Application.make(.testing)
++        let store = try NoteStore()
++        _ = try await store.create(
++            title: "Links", body: "Docs: https://docs.vapor.codes\nsecond <line>\nthird", tags: [], pinned: false
++        )
++        try configure(app, settings: Settings(apiKey: "test-key"), store: store)
++    }
++
++    override func tearDown() async throws {
++        try await app.asyncShutdown()
++        app = nil
++    }
++
++    func testPreviewLinksAddresses() async throws {
++        try await app.test(.GET, "notes/1/preview", headers: key) { res async throws in
++            XCTAssertEqual(res.status, .ok)
++            let preview = try res.content.decode(NotePreview.self)
++            XCTAssertEqual(
++                preview.html,
++                #"<p>Docs: <a href="https://docs.vapor.codes">https://docs.vapor.codes</a></p><p>second &lt;line&gt;</p><p>third</p>"#
++            )
++            XCTAssertEqual(preview.links, ["https://docs.vapor.codes"])
++        }
++    }
++
++    func testPreviewLines() async throws {
++        try await app.test(.GET, "notes/1/preview?lines=1", headers: key) { res async throws in
++            let preview = try res.content.decode(NotePreview.self)
++            XCTAssertEqual(preview.html.components(separatedBy: "<p>").count, 2)
++        }
++        try await app.test(.GET, "notes/1/preview?lines=0", headers: key) { res async in
++            XCTAssertEqual(res.status, .badRequest)
++        }
++        try await app.test(.GET, "notes/7/preview", headers: key) { res async in
++            XCTAssertEqual(res.status, .notFound)
++        }
++    }
++}

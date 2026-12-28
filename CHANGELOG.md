@@ -6,6 +6,36 @@ release.
 
 ## [Unreleased]
 
+### Added
+
+- Language compatibility round: nine synthetic fixtures (C, C++, C#, Go,
+  Rust, Kotlin, PHP, Swift, Ruby) and 54 test cases, six per language, one
+  for each skill.
+- `scripts/check_languages.sh` checks each language fixture and its planted
+  defects. CI runs it in one job per language on Linux.
+- Library-API documentation in `api-documentation-generator`
+  (`references/library-apis.md`), for C and C++ headers.
+- A web-services reference for `codebase-explainer`
+  (`references/web-services.md`).
+
+### Changed
+
+- The `api-documentation-generator` description and workflow cover library
+  APIs as well as HTTP.
+- `codebase-explainer` covers the HTTP surface, runtime state, how errors
+  become responses, wire names, lockfiles and more entry points.
+- `change-impact-analyzer` traces uses that depend on the type or the name.
+- `code-reviewer` checks fail-fast at startup and suggests the ecosystem's
+  analyzers.
+
+### Security
+
+- Skills mask secrets in diffs and search results.
+
+### Fixed
+
+- The check scripts no longer exit 0 after a fatal error on bash 3.2.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added

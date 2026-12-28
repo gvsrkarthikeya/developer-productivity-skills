@@ -1,0 +1,174 @@
+diff --git a/src/OrdersApi/Program.cs b/src/OrdersApi/Program.cs
+index 0887f05..92f6d52 100644
+--- a/src/OrdersApi/Program.cs
++++ b/src/OrdersApi/Program.cs
+@@ -2,6 +2,7 @@ using OrdersApi.Catalog;
+ using OrdersApi.Export;
+ using OrdersApi.Orders;
+ using OrdersApi.Pricing;
++using OrdersApi.Shipping;
+ 
+ var builder = WebApplication.CreateBuilder(args);
+ 
+@@ -14,6 +15,7 @@ builder.Services.AddSingleton<PriceCalculator>();
+ builder.Services.AddSingleton<OrderService>();
+ builder.Services.AddSingleton(sp => new CsvExporter(
+     (sp.GetRequiredService<IConfiguration>()["Export:Columns"] ?? "").Split(',')));
++builder.Services.AddScoped<ShippingQuoteService>();
+ 
+ var app = builder.Build();
+ 
+@@ -21,6 +23,7 @@ app.MapGet("/products", (ProductCatalog catalog) =>
+     Results.Ok(catalog.All.OrderBy(p => p.Sku, StringComparer.Ordinal)));
+ 
+ app.MapOrderEndpoints();
++app.MapShippingEndpoints();
+ 
+ app.Run();
+ 
+diff --git a/src/OrdersApi/Shipping/ShippingQuotes.cs b/src/OrdersApi/Shipping/ShippingQuotes.cs
+new file mode 100644
+index 0000000..0440de1
+--- /dev/null
++++ b/src/OrdersApi/Shipping/ShippingQuotes.cs
+@@ -0,0 +1,90 @@
++using System.Net.Http.Json;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using OrdersApi.Catalog;
++using OrdersApi.Orders;
++
++namespace OrdersApi.Shipping;
++
++public sealed record QuoteRequest(
++    [property: JsonPropertyName("postcode")] string? Postcode,
++    [property: JsonPropertyName("lines")] IReadOnlyList<OrderLine>? Lines);
++
++public sealed record ShippingQuote(
++    [property: JsonPropertyName("weight_grams")] int WeightGrams,
++    [property: JsonPropertyName("price_cents")] int PriceCents,
++    [property: JsonPropertyName("service")] string Service);
++
++internal sealed record CarrierRateRequest(
++    [property: JsonPropertyName("postcode")] string Postcode,
++    [property: JsonPropertyName("weight_grams")] int WeightGrams);
++
++internal sealed record CarrierRate(
++    [property: JsonPropertyName("price_cents")] int PriceCents,
++    [property: JsonPropertyName("service")] string Service);
++
++public sealed class ShippingQuoteService
++{
++    private readonly ProductCatalog _catalog;
++    private readonly Uri _carrier;
++
++    public ShippingQuoteService(ProductCatalog catalog, IConfiguration configuration)
++    {
++        _catalog = catalog;
++        _carrier = new Uri(configuration["Carrier:BaseUrl"]
++            ?? throw new InvalidOperationException("Carrier:BaseUrl is not set."));
++    }
++
++    public int WeightOf(IEnumerable<OrderLine> lines)
++    {
++        var grams = 0;
++        foreach (var line in lines)
++        {
++            var product = _catalog.Find(line.Sku)!;
++            grams += product.WeightGrams * line.Quantity;
++        }
++        return grams;
++    }
++
++    public async Task<ShippingQuote> QuoteAsync(string postcode, IReadOnlyList<OrderLine> lines,
++        CancellationToken cancellationToken)
++    {
++        var grams = WeightOf(lines);
++
++        using var client = new HttpClient { BaseAddress = _carrier, Timeout = TimeSpan.FromSeconds(10) };
++        using var response = await client.PostAsJsonAsync(
++            "v1/rates", new CarrierRateRequest(postcode, grams), cancellationToken);
++        response.EnsureSuccessStatusCode();
++
++        await using var body = await response.Content.ReadAsStreamAsync(cancellationToken);
++        var rate = await JsonSerializer.DeserializeAsync<CarrierRate>(body, cancellationToken: cancellationToken)
++            ?? throw new InvalidOperationException("The carrier returned no rate.");
++        return new ShippingQuote(grams, rate.PriceCents, rate.Service);
++    }
++}
++
++public static class ShippingEndpoints
++{
++    public static IEndpointRouteBuilder MapShippingEndpoints(this IEndpointRouteBuilder app)
++    {
++        app.MapPost("/shipping/quote", async (QuoteRequest request, ShippingQuoteService quotes,
++            CancellationToken cancellationToken) =>
++        {
++            var errors = new Dictionary<string, string[]>();
++            if (string.IsNullOrWhiteSpace(request.Postcode))
++            {
++                errors["postcode"] = new[] { "postcode is required." };
++            }
++            if (request.Lines is null || request.Lines.Count == 0)
++            {
++                errors["lines"] = new[] { "At least one line is required." };
++            }
++            if (errors.Count > 0)
++            {
++                return Results.ValidationProblem(errors);
++            }
++            return Results.Ok(await quotes.QuoteAsync(request.Postcode!.Trim(), request.Lines!, cancellationToken));
++        });
++        return app;
++    }
++}
+diff --git a/src/OrdersApi/appsettings.json b/src/OrdersApi/appsettings.json
+index bf7df4d..ecfb5d6 100644
+--- a/src/OrdersApi/appsettings.json
++++ b/src/OrdersApi/appsettings.json
+@@ -18,5 +18,8 @@
+   },
+   "Export": {
+     "Columns": "Id,CustomerId,TotalCents,CreatedAt"
++  },
++  "Carrier": {
++    "BaseUrl": "https://rates.parcelhub.example/"
+   }
+ }
+diff --git a/tests/OrdersApi.Tests/ShippingQuoteTests.cs b/tests/OrdersApi.Tests/ShippingQuoteTests.cs
+new file mode 100644
+index 0000000..a92db9e
+--- /dev/null
++++ b/tests/OrdersApi.Tests/ShippingQuoteTests.cs
+@@ -0,0 +1,31 @@
++using System.Net;
++using System.Net.Http.Json;
++using System.Text.Json;
++using Microsoft.AspNetCore.Mvc.Testing;
++using Xunit;
++
++namespace OrdersApi.Tests;
++
++public class ShippingQuoteTests : IClassFixture<WebApplicationFactory<Program>>
++{
++    private readonly WebApplicationFactory<Program> _factory;
++
++    public ShippingQuoteTests(WebApplicationFactory<Program> factory)
++    {
++        _factory = factory;
++    }
++
++    [Theory]
++    [InlineData("""{"postcode":"","lines":[{"sku":"MUG-BLU","quantity":1}]}""", "postcode")]
++    [InlineData("""{"postcode":"EH1 1YZ","lines":[]}""", "lines")]
++    public async Task Incomplete_quote_requests_are_rejected(string body, string field)
++    {
++        var client = _factory.CreateClient();
++        var response = await client.PostAsync("/shipping/quote",
++            new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
++
++        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
++        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
++        Assert.True(problem.GetProperty("errors").TryGetProperty(field, out _));
++    }
++}

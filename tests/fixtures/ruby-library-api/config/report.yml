@@ -1,0 +1,8 @@
+# Columns of GET /reports/overdue, in order.
+overdue:
+  columns:
+    - title
+    - member_name
+    - member_email
+    - due_on
+    - days_late

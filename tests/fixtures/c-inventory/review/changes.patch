@@ -1,0 +1,114 @@
+diff --git a/include/inventory.h b/include/inventory.h
+--- a/include/inventory.h
++++ b/include/inventory.h
+@@ -48,10 +48,17 @@ int inv_add(struct inventory *inv, const char *sku, const char *name,
+             int qty, unsigned price_cents);
+ 
+ /* Returns the item with this SKU, or NULL. The item belongs to the
+- * inventory: do not free it. It stays valid until the inventory is
+- * destroyed. */
++ * inventory: do not free it. It stays valid until the item is removed or
++ * the inventory is destroyed. */
+ const struct inv_item *inv_find(const struct inventory *inv, const char *sku);
+ 
++/* Removes the item with this SKU and records its last price in the
++ * removal log. INV_ENOTFOUND if the SKU is not present. */
++int inv_remove(struct inventory *inv, const char *sku);
++
++/* Last price of a removed SKU, or 0 if it was never removed. */
++unsigned inv_removed_price(const struct inventory *inv, const char *sku);
++
+ /* Adds delta (which may be negative) to the item's quantity. */
+ int inv_adjust(struct inventory *inv, const char *sku, int delta);
+ 
+diff --git a/src/inventory.c b/src/inventory.c
+--- a/src/inventory.c
++++ b/src/inventory.c
+@@ -3,8 +3,15 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
++struct removed {
++    char sku[INV_SKU_LEN + 1];
++    unsigned price_cents;
++    struct removed *next;
++};
++
+ struct inventory {
+     struct inv_item *head;
++    struct removed *removed;
+     size_t count;
+ };
+ 
+@@ -28,6 +35,7 @@ struct inventory *inv_create(void)
+ void inv_destroy(struct inventory *inv)
+ {
+     struct inv_item *it, *next;
++    struct removed *rec, *rec_next;
+ 
+     if (inv == NULL)
+         return;
+@@ -35,6 +43,10 @@ void inv_destroy(struct inventory *inv)
+         next = it->next;
+         free(it);
+     }
++    for (rec = inv->removed; rec != NULL; rec = rec_next) {
++        rec_next = rec->next;
++        free(rec);
++    }
+     free(inv);
+ }
+ 
+@@ -76,6 +88,39 @@ const struct inv_item *inv_find(const struct inventory *inv, const char *sku)
+     return link != NULL ? *link : NULL;
+ }
+ 
++int inv_remove(struct inventory *inv, const char *sku)
++{
++    struct inv_item **link = find_link(inv, sku);
++    struct inv_item *it;
++    struct removed *rec;
++
++    if (link == NULL)
++        return INV_ENOTFOUND;
++    it = *link;
++    rec = malloc(sizeof *rec);
++    strncpy(rec->sku, it->sku, sizeof rec->sku - 1);
++    rec->sku[sizeof rec->sku - 1] = '\0';
++
++    *link = it->next;
++    inv->count--;
++    free(it);
++
++    rec->price_cents = it->price_cents;
++    rec->next = inv->removed;
++    inv->removed = rec;
++    return INV_OK;
++}
++
++unsigned inv_removed_price(const struct inventory *inv, const char *sku)
++{
++    const struct removed *rec;
++
++    for (rec = inv->removed; rec != NULL; rec = rec->next)
++        if (strcmp(rec->sku, sku) == 0)
++            return rec->price_cents;
++    return 0;
++}
++
+ int inv_adjust(struct inventory *inv, const char *sku, int delta)
+ {
+     struct inv_item **link = find_link(inv, sku);
+diff --git a/tests/test_inventory.c b/tests/test_inventory.c
+--- a/tests/test_inventory.c
++++ b/tests/test_inventory.c
+@@ -28,6 +28,9 @@ int main(void)
+     CHECK(inv_adjust(inv, "TL-SAW-HAND", -5) == INV_OK);
+     CHECK(inv_find(inv, "TL-SAW-HAND")->qty == -2);
+     CHECK(inv_adjust(inv, "XX", 1) == INV_ENOTFOUND);
++    CHECK(inv_remove(inv, "XX") == INV_ENOTFOUND);
++    CHECK(inv_count(inv) == 2);
++    CHECK(inv_removed_price(inv, "XX") == 0);
+ 
+     low = inv_low_stock(inv, 5, &count);
+     CHECK(count == 1 && low != NULL && strcmp(low[0]->sku, "TL-SAW-HAND") == 0);

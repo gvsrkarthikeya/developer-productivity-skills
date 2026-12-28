@@ -1,0 +1,136 @@
+diff --git a/README.md b/README.md
+index abd116b..23c54fb 100644
+--- a/README.md
++++ b/README.md
+@@ -39,6 +39,9 @@ All `/tickets` endpoints need the `X-Api-Key` header.
+ - `GET /health`: liveness check.
+ - `GET /tickets?status=open&limit=20`: tickets in id order.
+ - `POST /tickets`: create a ticket.
++- `GET /tickets/search?q=printer&status=open`: tickets whose title or body
++  contains `q` (at least 2 characters).
++- `GET /requesters/{email}/tickets`: a requester's tickets, newest first.
+ - `GET /tickets/{id}`: one ticket.
+ - `PATCH /tickets/{id}`: change the status (`{"status": "solved"}`).
+ - `DELETE /tickets/{id}`: delete a ticket.
+diff --git a/src/Api.php b/src/Api.php
+index ba67052..49386f9 100644
+--- a/src/Api.php
++++ b/src/Api.php
+@@ -37,6 +37,8 @@ final class Api
+         $app->group('', static function (RouteCollectorProxy $group) use ($controller): void {
+             $group->get('/tickets', [$controller, 'list']);
+             $group->post('/tickets', [$controller, 'create']);
++            $group->get('/tickets/search', [$controller, 'search']);
++            $group->get('/requesters/{email}/tickets', [$controller, 'requesterTickets']);
+             $group->get('/tickets/{id:[0-9]+}', [$controller, 'show']);
+             $group->patch('/tickets/{id:[0-9]+}', [$controller, 'update']);
+             $group->delete('/tickets/{id:[0-9]+}', [$controller, 'delete']);
+diff --git a/src/TicketController.php b/src/TicketController.php
+index 3a50870..2fa84ef 100644
+--- a/src/TicketController.php
++++ b/src/TicketController.php
+@@ -37,6 +37,32 @@ final class TicketController
+         return Json::write($response, 200, array_map(TicketView::toArray(...), $rows));
+     }
+ 
++    public function search(Request $request, Response $response): Response
++    {
++        $params = $request->getQueryParams();
++        $text = trim((string) ($params['q'] ?? ''));
++        if (mb_strlen($text) < 2) {
++            return Json::error($response, 400, 'q must be at least 2 characters');
++        }
++        $status = $params['status'] ?? null;
++        if ($status !== null && !in_array($status, TicketRepository::STATUSES, true)) {
++            Json::error($response, 400, 'unknown status');
++        }
++        $rows = $this->tickets->search($text, $status, $this->config->pageSize);
++        return Json::write($response, 200, array_map(TicketView::toArray(...), $rows));
++    }
++
++    /** @param array{email: string} $args */
++    public function requesterTickets(Request $request, Response $response, array $args): Response
++    {
++        $email = strtolower(trim($args['email']));
++        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
++            return Json::error($response, 400, 'invalid email');
++        }
++        $rows = $this->tickets->byRequester($email, $this->config->pageSize);
++        return Json::write($response, 200, array_map(TicketView::toArray(...), $rows));
++    }
++
+     public function create(Request $request, Response $response): Response
+     {
+         $input = json_decode((string) $request->getBody(), true);
+diff --git a/src/TicketRepository.php b/src/TicketRepository.php
+index f8fb671..80ecefd 100644
+--- a/src/TicketRepository.php
++++ b/src/TicketRepository.php
+@@ -57,6 +57,32 @@ final class TicketRepository
+         return $stmt->fetchAll();
+     }
+ 
++    /** @return list<array<string, mixed>> */
++    public function search(string $text, ?string $status, int $limit): array
++    {
++        $sql = "SELECT * FROM tickets WHERE deleted_at IS NULL"
++            . " AND (title LIKE '%" . $text . "%' OR body LIKE '%" . $text . "%')";
++        if ($status !== null) {
++            $sql .= " AND status = '" . $status . "'";
++        }
++        $stmt = $this->pdo->prepare($sql . ' ORDER BY id LIMIT :limit');
++        $stmt->bindValue('limit', $limit, PDO::PARAM_INT);
++        $stmt->execute();
++        return $stmt->fetchAll();
++    }
++
++    /** @return list<array<string, mixed>> */
++    public function byRequester(string $email, int $limit): array
++    {
++        $stmt = $this->pdo->prepare(
++            'SELECT * FROM tickets WHERE deleted_at IS NULL AND requester = :requester ORDER BY id DESC LIMIT :limit'
++        );
++        $stmt->bindValue('requester', $email);
++        $stmt->bindValue('limit', $limit, PDO::PARAM_INT);
++        $stmt->execute();
++        return $stmt->fetchAll();
++    }
++
+     public function updateStatus(int $id, string $status): bool
+     {
+         $stmt = $this->pdo->prepare('UPDATE tickets SET status = :status WHERE id = :id AND deleted_at IS NULL');
+diff --git a/tests/RoutesTest.php b/tests/RoutesTest.php
+index 348284e..c7126ec 100644
+--- a/tests/RoutesTest.php
++++ b/tests/RoutesTest.php
+@@ -116,6 +116,30 @@ final class RoutesTest extends TestCase
+         self::assertSame([$second], array_column($this->json($this->call('GET', '/tickets')), 'id'));
+     }
+ 
++    public function testSearchesTitlesAndBodies(): void
++    {
++        $printer = $this->newTicket('Printer offline');
++        $laptop = $this->newTicket('Laptop battery');
++        $this->call('PATCH', "/tickets/$laptop", ['status' => 'pending']);
++
++        $found = $this->json($this->call('GET', '/tickets/search?q=printer'));
++        self::assertSame([$printer, $laptop], array_column($found, 'id'));
++        $pending = $this->json($this->call('GET', '/tickets/search?q=battery&status=pending'));
++        self::assertSame([$laptop], array_column($pending, 'id'));
++        self::assertSame(400, $this->call('GET', '/tickets/search?q=x')->getStatusCode());
++    }
++
++    public function testListsTheTicketsOfARequester(): void
++    {
++        $first = $this->newTicket('Printer offline');
++        $this->call('POST', '/tickets', ['title' => 'VPN drops', 'requester' => 'grace@example.com']);
++        $second = $this->newTicket('Laptop battery');
++
++        $tickets = $this->json($this->call('GET', '/requesters/ada@example.com/tickets'));
++        self::assertSame([$second, $first], array_column($tickets, 'id'));
++        self::assertSame(400, $this->call('GET', '/requesters/nobody/tickets')->getStatusCode());
++    }
++
+     public function testSharesATicketThroughAPublicLink(): void
+     {
+         $id = $this->newTicket('Printer offline');

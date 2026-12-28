@@ -78,7 +78,9 @@ exploring once you can answer with evidence.
    (`package.json`, `pyproject.toml`, `pom.xml`, `build.gradle`, `go.mod`,
    `Cargo.toml`, `*.csproj`, framework config files) and confirm against
    actual source. A dependency listed but never imported is not proof the
-   framework is used.
+   framework is used. Say whether a lockfile is committed (`package-lock.json`,
+   `poetry.lock`, `go.sum`, `Cargo.lock`, `composer.lock`, `Gemfile.lock`,
+   `Package.resolved`) and whether dependency versions are pinned or ranges.
 3. **Find the entry points.** See
    [references/entry-points.md](references/entry-points.md) for where to look
    by ecosystem. Confirm the entry point from the manifest or config that
@@ -88,7 +90,9 @@ exploring once you can answer with evidence.
 5. **Trace the requested flow.** Follow the chain step by step: the starting
    symbol, what it calls or renders, and where the result goes. At each hop,
    verify the definition and the reference by reading the code rather than
-   assuming from names.
+   assuming from names. For a web service or another long-running process,
+   also cover the HTTP surface, runtime state, error responses and wire names
+   in [references/web-services.md](references/web-services.md).
 6. **Check tests and docs.** Tests often show intended behavior and
    usage; docs show what the authors believe. If docs and implementation
    disagree, report the discrepancy and trust the implementation.
@@ -132,18 +136,21 @@ Match the structure to the question and omit sections that add nothing. For a
 whole-repository orientation, use this shape:
 
 1. **Overview**: what the project appears to be and does, in a few sentences.
-2. **Technologies**: each with the evidence that identifies it.
+2. **Technologies**: each with the evidence that identifies it, plus the
+   lockfile and whether versions are pinned.
 3. **Structure**: key directories and modules and what they do.
 4. **Block diagram**: the components and how data moves between them (see
    below).
 5. **Startup flow**: ordered steps from entry point to a running application.
-6. **Requested flow(s)**: the traced path, one step per line with file and
+6. **HTTP surface and runtime facts**, for a web service (see
+   [references/web-services.md](references/web-services.md)).
+7. **Requested flow(s)**: the traced path, one step per line with file and
    symbol.
-7. **Configuration dependencies**: names only, never values.
-8. **Doc and implementation discrepancies**, if any.
-9. **Facts, inferences, unknowns**: the claims that are not fully confirmed.
-10. **Not inspected**: areas you skipped or could not reach.
-11. **Diagram offer**: one closing question, for example "Want this diagram as
+8. **Configuration dependencies**: names only, never values.
+9. **Doc and implementation discrepancies**, if any.
+10. **Facts, inferences, unknowns**: the claims that are not fully confirmed.
+11. **Not inspected**: areas you skipped or could not reach.
+12. **Diagram offer**: one closing question, for example "Want this diagram as
     a graphical Mermaid page you can open in a browser?", asked through the
     environment's question tool if it has one (see workflow step 10).
 

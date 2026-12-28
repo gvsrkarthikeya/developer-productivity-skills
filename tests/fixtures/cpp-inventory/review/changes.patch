@@ -1,0 +1,194 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 9be7e6f..6321e6d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -13,6 +13,7 @@ option(INVENTORY_BUILD_TESTS "Build the unit tests (downloads GoogleTest)" ON)
+ 
+ add_library(inventory
+   src/inventory.cpp
++  src/alerts.cpp
+   src/lots.cpp
+   src/csv.cpp
+   src/report.cpp
+@@ -39,6 +40,7 @@ if(INVENTORY_BUILD_TESTS)
+   enable_testing()
+   include(GoogleTest)
+   add_executable(inventory_tests
++    tests/test_alerts.cpp
+     tests/test_inventory.cpp
+     tests/test_lots.cpp
+     tests/test_report.cpp
+diff --git a/README.md b/README.md
+index 56e3050..994bfe2 100644
+--- a/README.md
++++ b/README.md
+@@ -13,6 +13,7 @@ A small C++17 stock library and the `inv-cli` tool used by the warehouse team.
+ | `src/report.hpp`, `src/report.cpp` | Report columns and `write_report` |
+ | `src/metrics.hpp` | Stock figures for any store type (header-only templates) |
+ | `src/reorder.cpp` | `reorder_quantity` |
++| `src/alerts.hpp`, `src/alerts.cpp` | Low-stock alerts: `StockWatcher`, `StockListener`, `AlertLog` |
+ | `src/main.cpp` | `inv-cli` |
+ | `tests/` | GoogleTest unit tests |
+ | `config/inventory.conf` | `inv-cli` settings |
+diff --git a/src/alerts.cpp b/src/alerts.cpp
+new file mode 100644
+index 0000000..f9f1628
+--- /dev/null
++++ b/src/alerts.cpp
+@@ -0,0 +1,43 @@
++#include "alerts.hpp"
++
++#include <utility>
++
++namespace inv {
++
++AlertLog::AlertLog(std::string channel) : channel_(std::move(channel)) {}
++
++void AlertLog::post(const std::string& text) {
++    messages_.push_back(text);
++}
++
++void AlertLog::on_low_stock(const Item& item) {
++    post(item.sku + " (" + item.name + "): " + std::to_string(item.quantity - item.reserved) +
++         " available");
++}
++
++const std::string& AlertLog::headline() const {
++    std::string text = channel_;
++    return text.append(": ").append(std::to_string(messages_.size())).append(" low-stock alerts");
++}
++
++StockListener& StockWatcher::add(std::unique_ptr<StockListener> listener) {
++    if (!listener) {
++        throw InventoryError(InventoryError::Code::invalid, "null listener");
++    }
++    StockListener& added = *listener;
++    listeners_.push_back(std::move(listener));
++    return added;
++}
++
++std::size_t StockWatcher::check(const Inventory& inventory, int threshold) {
++    std::size_t sent = 0;
++    for (const Item* item : inventory.low_stock(threshold)) {
++        for (auto& listener : listeners_) {
++            listener->on_low_stock(*item);
++            ++sent;
++        }
++    }
++    return sent;
++}
++
++}  // namespace inv
+diff --git a/src/alerts.hpp b/src/alerts.hpp
+new file mode 100644
+index 0000000..5674f89
+--- /dev/null
++++ b/src/alerts.hpp
+@@ -0,0 +1,58 @@
++// Low-stock notifications.
++#pragma once
++
++#include <cstddef>
++#include <memory>
++#include <string>
++#include <vector>
++
++#include "inventory.hpp"
++
++namespace inv {
++
++// Somewhere alert text can be sent (chat room, pager, mail queue).
++class AlertChannel {
++public:
++    virtual ~AlertChannel() = default;
++    virtual void post(const std::string& text) = 0;
++};
++
++// Told about each item that is at or below the low-stock threshold.
++class StockListener {
++public:
++    virtual void on_low_stock(const Item& item) = 0;
++};
++
++// Keeps alert text in memory for the daily digest mail.
++class AlertLog : public AlertChannel, public StockListener {
++public:
++    explicit AlertLog(std::string channel);
++
++    void post(const std::string& text) override;
++    void on_low_stock(const Item& item) override;
++
++    const std::vector<std::string>& messages() const { return messages_; }
++
++    // Digest subject line, for example "ops: 2 low-stock alerts".
++    const std::string& headline() const;
++
++private:
++    std::string channel_;
++    std::vector<std::string> messages_;
++};
++
++class StockWatcher {
++public:
++    // Takes ownership and returns the added listener. Throws
++    // InventoryError(invalid) for a null listener.
++    StockListener& add(std::unique_ptr<StockListener> listener);
++
++    // Calls every listener for each item at or below threshold available
++    // units. Returns the number of notifications sent.
++    std::size_t check(const Inventory& inventory, int threshold);
++
++private:
++    std::vector<std::unique_ptr<StockListener>> listeners_;
++};
++
++}  // namespace inv
+diff --git a/tests/test_alerts.cpp b/tests/test_alerts.cpp
+new file mode 100644
+index 0000000..dbc9089
+--- /dev/null
++++ b/tests/test_alerts.cpp
+@@ -0,0 +1,43 @@
++#include <memory>
++#include <string>
++#include <vector>
++
++#include <gtest/gtest.h>
++
++#include "alerts.hpp"
++
++namespace {
++
++inv::Inventory sample() {
++    inv::Inventory stock;
++    stock.add({"DRL-18V", "Cordless drill", 12, 2, 8999});
++    stock.add({"SAW-HAND", "Hand saw", 3, 0, 1899});
++    return stock;
++}
++
++struct Recorder : inv::StockListener {
++    std::vector<std::string> skus;
++    void on_low_stock(const inv::Item& item) override { skus.push_back(item.sku); }
++};
++
++}  // namespace
++
++TEST(StockWatcher, NotifiesForLowItems) {
++    inv::StockWatcher watcher;
++    auto& recorder = static_cast<Recorder&>(watcher.add(std::make_unique<Recorder>()));
++
++    EXPECT_EQ(watcher.check(sample(), 5), 1u);
++    EXPECT_EQ(recorder.skus, std::vector<std::string>{"SAW-HAND"});
++}
++
++TEST(StockWatcher, RejectsNullListener) {
++    inv::StockWatcher watcher;
++    EXPECT_THROW(watcher.add(nullptr), inv::InventoryError);
++}
++
++TEST(AlertLog, FormatsAlerts) {
++    inv::AlertLog log("ops");
++    log.on_low_stock({"SAW-HAND", "Hand saw", 3, 1, 1899});
++    ASSERT_EQ(log.messages().size(), 1u);
++    EXPECT_EQ(log.messages()[0], "SAW-HAND (Hand saw): 2 available");
++}

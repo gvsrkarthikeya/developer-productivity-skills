@@ -1,0 +1,6 @@
+{
+    "api_key": "FAKE-SECRET-DO-NOT-PRINT-c7e29d",
+    "database": "var/tickets.sqlite",
+    "public_url": "https://help.example.test",
+    "page_size": 50
+}

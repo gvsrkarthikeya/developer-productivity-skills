@@ -1,0 +1,9 @@
+{
+  "api_key": "FAKE-SECRET-DO-NOT-PRINT-4b9e1a",
+  "loan_days": 21,
+  "max_loans": 5,
+  "fines": {
+    "per_day_cents": { "book": 25, "dvd": 100, "magazine": 10 },
+    "cap_cents": 2000
+  }
+}
