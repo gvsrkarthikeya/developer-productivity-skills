@@ -6,6 +6,8 @@ release.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-25
+
 ### Added
 
 - Language compatibility round: nine synthetic fixtures (C, C++, C#, Go,
